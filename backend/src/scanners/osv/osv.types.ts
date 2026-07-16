@@ -21,13 +21,22 @@ export interface OsvPackage {
 
 export interface OsvVulnerability {
   id: string;
-  summary: string;
-  detail: string;
-  aliases: string[];
-  severity: Array<{ type: string; score: string }>;
-  affected: Array<{
-    ranges: Array<{
-      events: Array<{ introduced?: string; fixed?: string }>;
-    }>;
-  }>;
+  aliases?: string[];
+  summary?: string;
+  details?: string;
+  severity?: Array<{ type: string; score: string }>;
+  database_specific?: Record<string, unknown>;
+  affected?: OsvAffected[];
+}
+
+export interface OsvAffected {
+  package?: {
+    name: string;
+    ecosystem: string;
+  };
+  ranges?: OsvRange[];
+}
+
+export interface OsvRange {
+  events?: Array<{ introduced?: string; fixed?: string }>;
 }
