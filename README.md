@@ -70,20 +70,24 @@ Frontend: http://localhost:5173
    - Queue: 'security-scans', job: 'scan-repository'
    - Job payload contains only { scanId } — no credentials or config
    - Deterministic job ID prevents duplicate enqueue
-3. ScanProcessor picks up the job:
-   a. CLONING        — git clone --depth 1 into temp dir
-   b. SCANNING       — Semgrep + OSV-Scanner run in parallel
-   c. DEDUPLICATING  — SHA-256 fingerprint, cross-scanner dedup by canonical identifiers
-   d. Save findings to PostgreSQL (upsert by scanId + fingerprint)
-   e. COLLECTING_CONTEXT — ts-morph extracts enclosing function, imports, calls
-   f. AI_REVIEW      — for each CODE finding:
-      - OpenAI reviews with structured output (verdict, confidence, explanation, suggestedFix)
-      - AI review is advisory — never claims conclusive confirmation
-      - AI failures are caught per-finding — they never fail the scan
-      - Skipped entirely if no API key (AI_REVIEW_SKIPPED event)
-   g. COMPLETED
-4. Each step publishes a typed ScanEvent via Redis Pub/Sub
-5. GET /scans/:id/events (SSE) streams events to the frontend
+3. ScanProcessor (BullMQ Worker, concurrency 1) picks up the job:
+   a. Load scan from DB, retrieve repositoryUrl (never from job payload)
+   b. CLONING (5%)    — git clone --depth 1, persist commit SHA
+   c. SCANNING (20%)  — Semgrep + OSV in parallel → SCANNERS_COMPLETED event
+   d. DEDUPLICATING (45%) — cross-scanner dedup → DEDUPLICATION_COMPLETED event
+   e. Persist findings (upsert by scanId + fingerprint), update counters
+   f. Publish FINDING_READY for dependency findings immediately
+   g. COLLECTING_CONTEXT (60%) — ts-morph for CODE findings with filePath + startLine
+   h. AI_REVIEW (75%) — sequential CODE finding review:
+      - Skipped if no OPENAI_API_KEY → AI_REVIEW_SKIPPED event (once)
+      - Per-finding: review → upsert → AI_REVIEW_PROGRESS event
+      - AI failures are caught per-finding — never fail the scan
+      - Publish FINDING_READY for each CODE finding after its AI review
+   i. COMPLETED (100%) — DB update first, then STAGE_CHANGED + SCAN_COMPLETED
+   Failure: final attempt marks FAILED in DB → SCAN_FAILED event; non-final rethrows for retry
+   Cleanup: cloned repository removed in `finally` block on every path
+4. Each stage publishes typed ScanEvents via Redis Pub/Sub
+5. GET /scans/:scanId/events (SSE) streams events to the frontend
 6. React renders live progress, counters, and findings list
 ```
 
@@ -259,7 +263,7 @@ backend/
     ├── scans/
     │   ├── scans.controller.ts                    # Thin REST + SSE controller, delegates to ScansService
     │   ├── scans.service.ts                       # create (DB+enqueue), getById (mapped response), subscribe
-    │   ├── scan.processor.ts                      # BullMQ WorkerHost — orchestrates the pipeline
+    │   ├── scan.processor.ts                      # BullMQ Worker — full pipeline orchestration, retry-aware
     │   ├── scan.queue.ts                          # BullMQ queue 'security-scans', deterministic job ID
     │   ├── scan.types.ts                          # ScanStatus, ScanStage, FindingSummary, ScanEvent union
     │   ├── scan-events.service.ts                 # Redis Pub/Sub publish + shared subscriber Observable
@@ -337,3 +341,8 @@ frontend/
 | Prisma→app status/stage mapping | Prisma enums map to app-layer unions (PENDING→QUEUED, CLONING/SCANNING/ANALYZING→RUNNING) |
 | getById excludes internal fields | No commitSha, clone path, rawPayload, BullMQ data in API response |
 | SSE subscribe verifies scan exists | Returns 404 before opening stream, not after first message |
+| Worker concurrency 1 | One scan at a time; avoids resource contention on CLI tools and temp dirs |
+| Retry-aware failure handling | Non-final attempts rethrow for BullMQ retry; final attempt marks FAILED + publishes SCAN_FAILED |
+| Repository cleanup in `finally` | Cloned source removed on every exit path — success, failure, and retry |
+| Dependency FINDING_READY before AI | Dependency findings published immediately after persistence; CODE findings after AI review |
+| Fingerprint-based saved↔normalized association | Deterministic join avoids index-based assumptions when individual persists are skipped |
