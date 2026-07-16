@@ -1,0 +1,49 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Scan {
+  id            String    @id @default(uuid())
+  repositoryUrl String
+  status        String    @default("PENDING")
+  error         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  completedAt   DateTime?
+  findings      Finding[]
+}
+
+model Finding {
+  id             String   @id @default(uuid())
+  scanId         String
+  scan           Scan     @relation(fields: [scanId], references: [id])
+  fingerprint    String
+  source         String
+  type           String
+  severity       String
+  title          String
+  description    String
+  filePath       String?
+  startLine      Int?
+  endLine        Int?
+  snippet        String?
+  ruleId         String?
+  packageName    String?
+  packageVersion String?
+  fixedVersion   String?
+  cveIds         String[]
+  aiExplanation  String?
+  aiSuggestion   String?
+  aiSeverity     String?
+  aiConfidence   Float?
+  contextSnippet String?
+  createdAt      DateTime @default(now())
+
+  @@unique([scanId, fingerprint])
+  @@index([scanId])
+}
