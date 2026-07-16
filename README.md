@@ -91,10 +91,9 @@ Frontend: http://localhost:5173
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/scans` | Create a scan. Body: `{ "repositoryUrl": "https://github.com/owner/repo" }`. Returns `Scan` object. |
-| `GET` | `/scans/:id` | Get scan status. |
-| `GET` | `/scans/:id/findings` | Get all findings with AI reviews. Ordered by creation time. |
-| `GET` | `/scans/:id/events` | SSE stream. Each message is a `ScanEvent` JSON. Connection closes on COMPLETED/FAILED. |
+| `POST` | `/scans` | Create a scan. Body: `{ "repositoryUrl": "https://github.com/owner/repo" }`. Returns `{ id, status: "QUEUED" }`. |
+| `GET` | `/scans/:scanId` | Get scan with findings. Returns status, stage, progress, counters, findings with AI reviews. |
+| `GET` | `/scans/:scanId/events` | SSE stream of typed `ScanEvent` messages. Verifies scan exists before opening. |
 
 ## Data Model
 
@@ -258,8 +257,8 @@ backend/
     ├── main.ts                                    # Bootstrap, CORS, ValidationPipe
     ├── app.module.ts                              # Root module, BullMQ config, all providers
     ├── scans/
-    │   ├── scans.controller.ts                    # REST + SSE endpoints
-    │   ├── scans.service.ts                       # Scan CRUD, enqueues BullMQ jobs
+    │   ├── scans.controller.ts                    # Thin REST + SSE controller, delegates to ScansService
+    │   ├── scans.service.ts                       # create (DB+enqueue), getById (mapped response), subscribe
     │   ├── scan.processor.ts                      # BullMQ WorkerHost — orchestrates the pipeline
     │   ├── scan.queue.ts                          # BullMQ queue 'security-scans', deterministic job ID
     │   ├── scan.types.ts                          # ScanStatus, ScanStage, FindingSummary, ScanEvent union
@@ -334,3 +333,7 @@ frontend/
 | Shared Redis subscriber with local fan-out | One Redis subscription per scan channel, multiple SSE clients fan out in-memory |
 | Terminal events auto-complete observers | Prevents leaking SSE connections after scan finishes |
 | Event validation before publish | Catches invalid progress/counter values at the source, not downstream |
+| Enqueue failure marks scan FAILED | Prevents scan stuck in QUEUED if Redis is unreachable |
+| Prisma→app status/stage mapping | Prisma enums map to app-layer unions (PENDING→QUEUED, CLONING/SCANNING/ANALYZING→RUNNING) |
+| getById excludes internal fields | No commitSha, clone path, rawPayload, BullMQ data in API response |
+| SSE subscribe verifies scan exists | Returns 404 before opening stream, not after first message |
