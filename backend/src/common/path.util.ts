@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { posix, relative, isAbsolute } from 'node:path';
 
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[/\\]/;
 const UNC_RE = /^[/\\]{2}/;
@@ -25,6 +25,17 @@ export function normalizeRelativePath(
   if (p.startsWith('/')) return undefined;
 
   return p;
+}
+
+export function toRepositoryRelativePath(
+  filePath: string,
+  repositoryPath: string,
+): string | undefined {
+  const rel = isAbsolute(filePath)
+    ? relative(repositoryPath, filePath)
+    : filePath;
+
+  return normalizeRelativePath(rel);
 }
 
 const MAX_SNIPPET_LENGTH = 500;

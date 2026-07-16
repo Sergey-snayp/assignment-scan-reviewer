@@ -41,7 +41,7 @@ export class SemgrepScanner implements Scanner {
     }
 
     const output = this.parseOutput(result.stdout);
-    return output.results.map(normalizeSemgrepResult);
+    return output.results.map((r) => normalizeSemgrepResult(r, input.repositoryPath));
   }
 
   private parseOutput(stdout: string): SemgrepOutput {

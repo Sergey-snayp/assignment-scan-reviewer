@@ -1,6 +1,6 @@
 import { NormalizedFinding, Severity } from '../../findings/finding.types';
 import { OsvResult, OsvPackage, OsvVulnerability } from './osv.types';
-import { relative, isAbsolute } from 'node:path';
+import { toRepositoryRelativePath } from '../../common/path.util';
 
 const CVE_RE = /CVE-\d{4}-\d+/i;
 
@@ -24,9 +24,9 @@ export function normalizeOsvResult(
     fixedVersion: extractFixedVersion(vuln, pkgName, pkg.package.ecosystem),
     title: vuln.summary || `Vulnerable dependency: ${pkgName}`,
     description: vuln.details || vuln.summary || vuln.id,
-    filePath: sanitizeSourcePath(result.source.path, repositoryPath),
+    filePath: toRepositoryRelativePath(result.source.path, repositoryPath),
     rawPayload: {
-      source: { type: result.source.type, path: sanitizeSourcePath(result.source.path, repositoryPath) },
+      source: { type: result.source.type, path: toRepositoryRelativePath(result.source.path, repositoryPath) },
       package: pkg.package,
       vulnerability: vuln,
     },
@@ -113,16 +113,3 @@ function extractFixedVersion(
   return undefined;
 }
 
-function sanitizeSourcePath(sourcePath: string, repositoryPath: string): string | undefined {
-  const rel = isAbsolute(sourcePath)
-    ? relative(repositoryPath, sourcePath)
-    : sourcePath;
-
-  const normalized = rel.replace(/\\/g, '/').replace(/^\.\//, '');
-
-  if (!normalized || isAbsolute(normalized) || normalized === '..' || normalized.startsWith('../')) {
-    return undefined;
-  }
-
-  return normalized;
-}

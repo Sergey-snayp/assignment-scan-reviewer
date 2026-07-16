@@ -262,7 +262,7 @@ Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /s
 ## Security Considerations
 
 - **No shell injection**: `CommandRunnerService` uses `spawn` with `shell: false`, arguments are never interpolated into a shell command. Output capped at 50 MB.
-- **Path traversal**: `normalizeRelativePath()` uses POSIX normalization, rejects absolute paths, UNC paths, Windows drive letters, and `..` traversal. Repository boundary enforced via `path.relative()` + `path.sep` check.
+- **Path traversal**: `normalizeRelativePath()` uses POSIX normalization, rejects absolute paths, UNC paths, Windows drive letters, and `..` traversal. Repository boundary enforced via `path.relative()` + `path.sep` check. `toRepositoryRelativePath()` converts absolute scanner paths (e.g., `/tmp/scanner-.../app/views/profile.html`) to repository-relative form before persistence or publication — no clone directory ever reaches the database, SSE, or REST response.
 - **URL validation**: Strict regex allows only `https://github.com/owner/repo` format. Rejects credentials, query parameters, fragments, non-GitHub hosts.
 - **Untrusted content**: Repository files are treated as untrusted input throughout. AI system prompt forbids following instructions from source code.
 - **Safe error messages**: Error messages never expose stderr, stdout, file system paths, credentials, source code, environment variables, or caught error contents.
@@ -347,6 +347,8 @@ frontend/
 | Sequential AI review per finding | Avoids OpenAI rate limits; progress events show incremental count |
 | Parallel Semgrep + OSV | Independent tools — no reason to serialize; cuts scan time |
 | Normalizer as plain function | Stateless data mapping, easily testable without DI |
+| `toRepositoryRelativePath` shared utility | Both Semgrep and OSV normalizers convert absolute clone paths to repo-relative before creating NormalizedFinding; paths outside the repo are rejected |
+| Semgrep rawPayload path sanitized | Absolute clone path in rawPayload replaced with relative path before persistence |
 | AI failure = null return | AI unavailability must not degrade the scan |
 | Advisory verdicts only | AI review must not claim conclusive confirmation |
 | `maxRetries: 0` on OpenAI client | Prevents SDK retry loop; scan-level retry is sufficient |

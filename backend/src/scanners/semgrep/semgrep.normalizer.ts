@@ -1,9 +1,15 @@
 import { NormalizedFinding, Severity } from '../../findings/finding.types';
 import { SemgrepResult } from './semgrep.types';
+import { toRepositoryRelativePath } from '../../common/path.util';
 
 const CWE_ID_RE = /CWE-\d+/;
 
-export function normalizeSemgrepResult(result: SemgrepResult): NormalizedFinding {
+export function normalizeSemgrepResult(
+  result: SemgrepResult,
+  repositoryPath: string,
+): NormalizedFinding {
+  const relativePath = toRepositoryRelativePath(result.path, repositoryPath);
+
   return {
     source: 'SEMGREP',
     category: 'CODE',
@@ -12,11 +18,11 @@ export function normalizeSemgrepResult(result: SemgrepResult): NormalizedFinding
     title: result.extra.message,
     description: result.extra.message,
     cwe: extractCwe(result.extra.metadata),
-    filePath: result.path,
+    filePath: relativePath,
     startLine: result.start.line,
     endLine: result.end.line,
     codeSnippet: result.extra.lines,
-    rawPayload: result as unknown as Record<string, unknown>,
+    rawPayload: { ...result, path: relativePath } as unknown as Record<string, unknown>,
   };
 }
 
