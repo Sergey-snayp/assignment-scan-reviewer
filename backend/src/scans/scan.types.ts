@@ -1,32 +1,50 @@
-export enum ScanStatus {
-  PENDING = 'PENDING',
-  CLONING = 'CLONING',
-  SCANNING = 'SCANNING',
-  ANALYZING = 'ANALYZING',
-  COMPLETED = 'COMPLETED',
-  FAILED = 'FAILED',
+import { FindingSource, FindingCategory, Severity } from '../findings/finding.types';
+import { AiVerdict } from '../ai/ai.types';
+
+export type ScanStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED';
+
+export type ScanStage =
+  | 'QUEUED'
+  | 'CLONING'
+  | 'SCANNING'
+  | 'DEDUPLICATING'
+  | 'COLLECTING_CONTEXT'
+  | 'AI_REVIEW'
+  | 'COMPLETED'
+  | 'FAILED';
+
+export interface FindingSummary {
+  id: string;
+  fingerprint: string;
+  source: FindingSource;
+  category: FindingCategory;
+  severity: Severity;
+  title: string;
+  cwe?: string;
+  cve?: string;
+  filePath?: string;
+  startLine?: number;
+  packageName?: string;
+  packageVersion?: string;
+  fixedVersion?: string;
+  aiReview?: {
+    verdict: AiVerdict;
+    confidence: number;
+    explanation: string;
+    suggestedFix?: string;
+  } | null;
 }
 
-export enum ScanStep {
-  CLONE = 'CLONE',
-  SEMGREP = 'SEMGREP',
-  OSV = 'OSV',
-  DEDUP = 'DEDUP',
-  CONTEXT = 'CONTEXT',
-  AI_REVIEW = 'AI_REVIEW',
-  SAVE = 'SAVE',
-}
-
-export interface ScanProgress {
-  totalFindings?: number;
-  analyzedFindings?: number;
-}
-
-export interface ScanEvent {
-  scanId: string;
-  status: ScanStatus;
-  step?: ScanStep;
-  progress?: ScanProgress;
-  error?: string;
-  timestamp: string;
-}
+export type ScanEvent =
+  | { type: 'STAGE_CHANGED'; stage: ScanStage; progress: number }
+  | { type: 'SCANNERS_COMPLETED'; codeFindings: number; dependencyFindings: number }
+  | { type: 'DEDUPLICATION_COMPLETED'; before: number; after: number }
+  | { type: 'AI_REVIEW_PROGRESS'; completed: number; total: number }
+  | { type: 'FINDING_READY'; finding: FindingSummary }
+  | { type: 'AI_REVIEW_SKIPPED'; reason: 'NOT_CONFIGURED' }
+  | { type: 'SCAN_COMPLETED' }
+  | { type: 'SCAN_FAILED'; message: string };
