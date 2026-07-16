@@ -303,16 +303,16 @@ backend/
 
 frontend/
 └── src/
-    ├── main.tsx
-    ├── App.tsx
+    ├── main.tsx                                   # ReactDOM bootstrap, StrictMode, root element guard
+    ├── App.tsx                                    # Scan workflow: create → SSE → REST refresh, generation-guarded
     ├── api/scans.api.ts                           # createScan, getScan, getScanEventsUrl — fetch-based, safe errors
     ├── hooks/use-scan-events.ts                   # EventSource hook, ref-based handlers, terminal auto-close
     ├── types/scan.types.ts                        # ScanDetail, Finding, FindingSummary, ScanEvent union, AiReview
     └── components/
-        ├── RepositoryForm.tsx
-        ├── ScanProgress.tsx
-        ├── ScanCounters.tsx
-        └── FindingsList.tsx
+        ├── RepositoryForm.tsx                     # Controlled input, local validation, async submit with guard
+        ├── ScanProgress.tsx                       # Stage labels, clamped progress bar, SSE connection indicator
+        ├── ScanCounters.tsx                       # Code/Dependency/Total with defensive safeCount
+        └── FindingsList.tsx                       # Finding|FindingSummary union, truncation, AI review block
 ```
 
 ## Design Decisions
@@ -360,3 +360,13 @@ frontend/
 | Terminal events close EventSource | Prevents leaked connections after scan finishes; no manual retry over native reconnect |
 | Frontend Finding excludes rawPayload | Large scanner JSON stays server-side; API select already omits it |
 | `encodeURIComponent` on path params | Prevents injection via crafted scan IDs in URL construction |
+| Generation ref for stale response guard | Prevents previous scan's async responses from overwriting current scan state |
+| Fallback detail on initial getScan failure | Ensures ScanProgress/ScanCounters render while SSE continues |
+| Live findings derived counters | Counters computed from accumulated FindingSummary array, not maintained as separate state |
+| REST refresh on SCAN_COMPLETED/SCAN_FAILED | Replaces live summaries with authoritative full findings from REST |
+| Connection error refresh with ref guard | Single getScan attempt on SSE disconnect; no polling, no manual retry loop |
+| Inline styles only, no CSS files | MVP scope; no component library, no CSS framework dependency |
+| RepositoryForm local submitting state | Prevents double-submit independently of parent disabled prop |
+| ScanCounters safeCount defense | Displays 0 for NaN, Infinity, or negative values from malformed events |
+| FindingsList `in` operator narrowing | Safely accesses REST-only fields (description, codeSnippet) on Finding\|FindingSummary union |
+| Text truncation in FindingsList | Caps title/description/snippet/AI text to prevent DOM overflow from large findings |

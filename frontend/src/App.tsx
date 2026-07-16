@@ -1,60 +1,296 @@
-import { useState, useEffect } from 'react';
-import { createScan, getFindings } from './api/scans.api';
+import { useState, useRef } from 'react';
+import { createScan, getScan } from './api/scans.api';
 import { useScanEvents } from './hooks/use-scan-events';
 import { RepositoryForm } from './components/RepositoryForm';
 import { ScanProgress } from './components/ScanProgress';
 import { ScanCounters } from './components/ScanCounters';
 import { FindingsList } from './components/FindingsList';
-import { Finding } from './types/scan.types';
+import {
+  ScanDetail,
+  ScanEvent,
+  ScanStatus,
+  FindingSummary,
+  Finding,
+} from './types/scan.types';
 
 export default function App() {
   const [scanId, setScanId] = useState<string | null>(null);
-  const [findings, setFindings] = useState<Finding[]>([]);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const { status, step, progress, error } = useScanEvents(scanId);
+  const [detail, setDetail] = useState<ScanDetail | null>(null);
+  const [liveFindings, setLiveFindings] = useState<FindingSummary[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
 
-  const isRunning =
-    !!scanId && status !== 'COMPLETED' && status !== 'FAILED';
+  const generationRef = useRef(0);
+  const refreshingRef = useRef(false);
 
-  const handleSubmit = async (url: string) => {
-    setSubmitError(null);
-    setFindings([]);
-    try {
-      const scan = await createScan(url);
-      setScanId(scan.id);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Submission failed');
-    }
-  };
+  const scanActive =
+    !!scanId && (!detail || detail.status === 'QUEUED' || detail.status === 'RUNNING');
+  const formDisabled = submitting || scanActive;
 
-  useEffect(() => {
-    if (status === 'COMPLETED' && scanId) {
-      getFindings(scanId).then(setFindings).catch(() => {});
-    }
-  }, [status, scanId]);
-
-  const handleReset = () => {
+  const handleSubmit = async (repositoryUrl: string) => {
+    const gen = ++generationRef.current;
+    setError(null);
+    setWarning(null);
+    setAiMessage(null);
+    setDetail(null);
+    setLiveFindings([]);
     setScanId(null);
-    setFindings([]);
-    setSubmitError(null);
+    setSubmitting(true);
+
+    try {
+      const result = await createScan(repositoryUrl);
+      if (gen !== generationRef.current) return;
+      setScanId(result.id);
+
+      try {
+        const scanDetail = await getScan(result.id);
+        if (gen !== generationRef.current) return;
+        setDetail(scanDetail);
+      } catch {
+        if (gen !== generationRef.current) return;
+        setDetail({
+          id: result.id,
+          repositoryUrl,
+          status: 'QUEUED',
+          stage: 'QUEUED',
+          progress: 0,
+          codeFindings: 0,
+          dependencyFindings: 0,
+          totalFindings: 0,
+          createdAt: '',
+          updatedAt: '',
+          errorMessage: null,
+          findings: [],
+        });
+        setWarning('Could not load scan details');
+      }
+    } catch (err) {
+      if (gen !== generationRef.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to start scan');
+      setScanId(null);
+    } finally {
+      if (gen === generationRef.current) {
+        setSubmitting(false);
+      }
+    }
   };
+
+  const { connected } = useScanEvents(scanId, {
+    onEvent: (event: ScanEvent) => {
+      switch (event.type) {
+        case 'STAGE_CHANGED': {
+          let status: ScanStatus;
+          if (event.stage === 'COMPLETED') status = 'COMPLETED';
+          else if (event.stage === 'FAILED') status = 'FAILED';
+          else if (event.stage !== 'QUEUED') status = 'RUNNING';
+          else status = 'QUEUED';
+
+          setDetail((prev) =>
+            prev
+              ? { ...prev, stage: event.stage, progress: event.progress, status }
+              : prev,
+          );
+          break;
+        }
+
+        case 'SCANNERS_COMPLETED':
+          setDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  codeFindings: event.codeFindings,
+                  dependencyFindings: event.dependencyFindings,
+                  totalFindings: event.codeFindings + event.dependencyFindings,
+                }
+              : prev,
+          );
+          break;
+
+        case 'DEDUPLICATION_COMPLETED':
+          setDetail((prev) =>
+            prev ? { ...prev, totalFindings: event.after } : prev,
+          );
+          break;
+
+        case 'AI_REVIEW_PROGRESS':
+          setAiMessage(`AI review: ${event.completed} / ${event.total}`);
+          break;
+
+        case 'FINDING_READY': {
+          const incoming = event.finding;
+          setLiveFindings((prev) => {
+            const idx = prev.findIndex((f) => f.id === incoming.id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = incoming;
+              return next;
+            }
+            return [...prev, incoming];
+          });
+          break;
+        }
+
+        case 'AI_REVIEW_SKIPPED':
+          setAiMessage('AI review was not configured');
+          break;
+
+        case 'SCAN_COMPLETED': {
+          const gen = generationRef.current;
+          if (scanId) {
+            getScan(scanId)
+              .then((restDetail) => {
+                if (generationRef.current !== gen) return;
+                setDetail(restDetail);
+                setLiveFindings([]);
+                setAiMessage(null);
+                setWarning(null);
+              })
+              .catch(() => {
+                if (generationRef.current !== gen) return;
+                setDetail((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        status: 'COMPLETED' as const,
+                        stage: 'COMPLETED' as const,
+                        progress: 100,
+                      }
+                    : prev,
+                );
+                setWarning('Scan completed but could not refresh details');
+              });
+          }
+          break;
+        }
+
+        case 'SCAN_FAILED': {
+          setDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'FAILED' as const,
+                  stage: 'FAILED' as const,
+                  errorMessage: event.message,
+                }
+              : prev,
+          );
+          const gen = generationRef.current;
+          if (scanId) {
+            getScan(scanId)
+              .then((restDetail) => {
+                if (generationRef.current !== gen) return;
+                setDetail(restDetail);
+                setLiveFindings([]);
+              })
+              .catch(() => {
+                // retain event state
+              });
+          }
+          break;
+        }
+      }
+    },
+
+    onConnectionError: () => {
+      if (refreshingRef.current || !scanId) return;
+      refreshingRef.current = true;
+      const gen = generationRef.current;
+
+      getScan(scanId)
+        .then((restDetail) => {
+          if (generationRef.current !== gen) return;
+          setDetail(restDetail);
+          if (restDetail.status === 'COMPLETED' || restDetail.status === 'FAILED') {
+            setLiveFindings([]);
+            setAiMessage(null);
+          }
+          setWarning(null);
+        })
+        .catch(() => {
+          if (generationRef.current !== gen) return;
+          setWarning('Live updates disconnected');
+        })
+        .finally(() => {
+          refreshingRef.current = false;
+        });
+    },
+  });
+
+  const hasLive = liveFindings.length > 0;
+  const displayCodeFindings = hasLive
+    ? liveFindings.filter((f) => f.category === 'CODE').length
+    : (detail?.codeFindings ?? 0);
+  const displayDepFindings = hasLive
+    ? liveFindings.filter((f) => f.category === 'DEPENDENCY').length
+    : (detail?.dependencyFindings ?? 0);
+  const displayTotalFindings = hasLive
+    ? liveFindings.length
+    : (detail?.totalFindings ?? 0);
+
+  const displayFindings: readonly (Finding | FindingSummary)[] = hasLive
+    ? liveFindings
+    : (detail?.findings ?? []);
 
   return (
-    <div className="app">
-      <h1>Security Scanner</h1>
-      <RepositoryForm onSubmit={handleSubmit} disabled={isRunning} />
-      {submitError && <div className="error">{submitError}</div>}
+    <div
+      style={{
+        maxWidth: 900,
+        margin: '0 auto',
+        padding: '24px 16px',
+        fontFamily: 'system-ui, sans-serif',
+      }}
+    >
+      <h1 style={{ marginBottom: 4 }}>Security Scanner</h1>
+      <p style={{ color: '#666', marginTop: 0, marginBottom: 20 }}>
+        Scan public GitHub repositories for security vulnerabilities
+      </p>
+
+      <RepositoryForm disabled={formDisabled} onSubmit={handleSubmit} />
+
+      {error && (
+        <div style={{ color: '#d32f2f', marginTop: 12, fontSize: 14 }}>{error}</div>
+      )}
+      {warning && (
+        <div style={{ color: '#f57c00', marginTop: 12, fontSize: 14 }}>{warning}</div>
+      )}
+
       {scanId && (
-        <>
-          <ScanProgress status={status} step={step} error={error} />
-          <ScanCounters progress={progress} findings={findings} />
-          <FindingsList findings={findings} />
-          {!isRunning && (
-            <button className="btn btn-secondary" onClick={handleReset}>
-              New Scan
-            </button>
+        <div style={{ marginTop: 20 }}>
+          <div style={{ fontSize: 12, color: '#999', marginBottom: 12 }}>
+            Scan: {scanId}
+          </div>
+
+          {detail && (
+            <>
+              <ScanProgress
+                stage={detail.stage}
+                progress={detail.progress}
+                connected={connected}
+              />
+              <ScanCounters
+                codeFindings={displayCodeFindings}
+                dependencyFindings={displayDepFindings}
+                totalFindings={displayTotalFindings}
+              />
+            </>
           )}
-        </>
+
+          {detail?.status === 'FAILED' && detail.errorMessage && (
+            <div style={{ color: '#d32f2f', fontSize: 14, marginBottom: 12 }}>
+              {detail.errorMessage}
+            </div>
+          )}
+
+          {aiMessage && (
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 12 }}>
+              {aiMessage}
+            </div>
+          )}
+
+          <FindingsList findings={displayFindings} />
+        </div>
       )}
     </div>
   );

@@ -1,55 +1,44 @@
-import { ScanProgress, Finding } from '../types/scan.types';
+import { CSSProperties } from 'react';
 
-interface Props {
-  progress: ScanProgress | null;
-  findings: Finding[];
+interface ScanCountersProps {
+  codeFindings: number;
+  dependencyFindings: number;
+  totalFindings: number;
 }
 
-export function ScanCounters({ progress, findings }: Props) {
-  const total = findings.length || progress?.totalFindings || 0;
-  const analyzed = progress?.analyzedFindings || 0;
+function safeCount(value: number): number {
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.floor(value);
+}
 
-  const bySeverity = findings.reduce(
-    (acc, f) => {
-      const key = f.severity.toLowerCase();
-      acc[key] = (acc[key] || 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>,
-  );
+const counterStyle: CSSProperties = {
+  display: 'inline-block',
+  padding: '8px 16px',
+  textAlign: 'center',
+  backgroundColor: '#f5f5f5',
+  borderRadius: 4,
+  minWidth: 80,
+};
 
+export function ScanCounters({
+  codeFindings,
+  dependencyFindings,
+  totalFindings,
+}: ScanCountersProps) {
   return (
-    <div className="counters">
-      <div className="counter">
-        <div className="value">{total}</div>
-        <div className="label">Total</div>
+    <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
+      <div style={counterStyle}>
+        <div style={{ fontSize: 20, fontWeight: 600 }}>{safeCount(totalFindings)}</div>
+        <div style={{ fontSize: 12, color: '#666' }}>Total</div>
       </div>
-      {findings.length === 0 && analyzed > 0 && (
-        <div className="counter">
-          <div className="value">{analyzed}</div>
-          <div className="label">Analyzed</div>
-        </div>
-      )}
-      {findings.length > 0 && (
-        <>
-          <div className="counter critical">
-            <div className="value">{bySeverity['critical'] || 0}</div>
-            <div className="label">Critical</div>
-          </div>
-          <div className="counter high">
-            <div className="value">{bySeverity['high'] || 0}</div>
-            <div className="label">High</div>
-          </div>
-          <div className="counter medium">
-            <div className="value">{bySeverity['medium'] || 0}</div>
-            <div className="label">Medium</div>
-          </div>
-          <div className="counter low">
-            <div className="value">{bySeverity['low'] || 0}</div>
-            <div className="label">Low</div>
-          </div>
-        </>
-      )}
+      <div style={counterStyle}>
+        <div style={{ fontSize: 20, fontWeight: 600 }}>{safeCount(codeFindings)}</div>
+        <div style={{ fontSize: 12, color: '#666' }}>Code</div>
+      </div>
+      <div style={counterStyle}>
+        <div style={{ fontSize: 20, fontWeight: 600 }}>{safeCount(dependencyFindings)}</div>
+        <div style={{ fontSize: 12, color: '#666' }}>Dependency</div>
+      </div>
     </div>
   );
 }
