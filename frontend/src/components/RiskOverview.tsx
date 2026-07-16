@@ -70,15 +70,33 @@ function getVulnerabilityType(finding: Finding | FindingSummary): string {
     if (mapped) return mapped;
     return cwe;
   }
-  if (finding.title) return truncate(finding.title, 60);
+  if (finding.title) return truncate(finding.title, 80);
   return 'Application security issue';
+}
+
+function fileName(filePath: string): string {
+  const idx = filePath.lastIndexOf('/');
+  return idx >= 0 ? filePath.slice(idx + 1) : filePath;
+}
+
+function getDisplayTitle(finding: Finding | FindingSummary): string {
+  if (finding.category === 'CODE') {
+    const vulnType = getVulnerabilityType(finding);
+    if (finding.filePath) {
+      return `${vulnType} in ${fileName(finding.filePath)}`;
+    }
+    return vulnType;
+  }
+  const pkg = finding.packageName || 'Unknown package';
+  const identifier = finding.cve || truncate(finding.title, 80);
+  return `${pkg} — ${identifier}`;
 }
 
 interface ActionCard {
   kind: 'CODE' | 'DEPENDENCY';
   kindLabel: string;
   severity: string;
-  title: string;
+  displayTitle: string;
   vulnType: string;
   cwe: string | null;
   action: string;
@@ -173,7 +191,7 @@ function buildActions(
       kind: 'CODE',
       kindLabel: 'Application',
       severity: f.severity,
-      title: f.title,
+      displayTitle: getDisplayTitle(f),
       vulnType: getVulnerabilityType(f),
       cwe: f.cwe ?? null,
       action: buildCodeAction(f),
@@ -200,8 +218,8 @@ function buildActions(
       kind: 'DEPENDENCY',
       kindLabel: 'Dependency',
       severity: group.highestSeverity,
-      title: cveText
-        ? `${group.packageName}@${group.packageVersion}: ${cveText}`
+      displayTitle: cveText
+        ? `${group.packageName} — ${cveText}`
         : `${group.packageName}@${group.packageVersion}`,
       vulnType: 'Dependency vulnerability',
       cwe: null,
@@ -341,7 +359,7 @@ export function RiskOverview({ findings }: RiskOverviewProps) {
                   )}
 
                   <div style={{ fontSize: 14, fontWeight: 500, marginTop: 4 }}>
-                    {truncate(card.title, 200)}
+                    {truncate(card.displayTitle, 200)}
                   </div>
 
                   <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>

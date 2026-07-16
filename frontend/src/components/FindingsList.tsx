@@ -51,6 +51,11 @@ const CWE_NAMES: Record<string, string> = {
   'CWE-918': 'Server-Side Request Forgery (SSRF)',
 };
 
+function truncate(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return text.slice(0, max) + '…';
+}
+
 function getVulnerabilityType(finding: Finding | FindingSummary): string {
   const cwe = finding.cwe;
   if (cwe) {
@@ -58,13 +63,37 @@ function getVulnerabilityType(finding: Finding | FindingSummary): string {
     if (mapped) return mapped;
     return cwe;
   }
-  if (finding.title) return truncate(finding.title, 60);
+  if (finding.title) return truncate(finding.title, 80);
   return 'Application security issue';
 }
 
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return text.slice(0, max) + '…';
+function fileName(filePath: string): string {
+  const idx = filePath.lastIndexOf('/');
+  return idx >= 0 ? filePath.slice(idx + 1) : filePath;
+}
+
+function getFindingDisplayTitle(finding: Finding | FindingSummary): string {
+  if (finding.category === 'CODE') {
+    const vulnType = getVulnerabilityType(finding);
+    if (finding.filePath) {
+      return `${vulnType} in ${fileName(finding.filePath)}`;
+    }
+    return vulnType;
+  }
+  const pkg = finding.packageName || 'Unknown package';
+  const identifier = finding.cve || truncate(finding.title, 80);
+  return `${pkg} — ${identifier}`;
+}
+
+function normalizeWhitespace(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function isDuplicateText(a: string, b: string): boolean {
+  const na = normalizeWhitespace(a);
+  const nb = normalizeWhitespace(b);
+  if (!na || !nb) return false;
+  return na === nb || nb.startsWith(na) || na.startsWith(nb);
 }
 
 function groupBySeverity(
@@ -144,6 +173,13 @@ export function FindingsList({ findings, activeFilter }: FindingsListProps) {
 }
 
 function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
+  const displayTitle = getFindingDisplayTitle(f);
+  const vulnType = f.category === 'CODE' ? getVulnerabilityType(f) : 'Dependency';
+
+  const title = f.title;
+  const description = 'description' in f && f.description ? String(f.description) : '';
+  const showTitle = title && !isDuplicateText(title, description);
+
   return (
     <details
       style={{
@@ -169,7 +205,7 @@ function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>&#9654;</span>
-            <strong style={{ fontSize: 13 }}>{truncate(f.title, 200)}</strong>
+            <strong style={{ fontSize: 13 }}>{displayTitle}</strong>
           </div>
           <div
             style={{
@@ -182,8 +218,8 @@ function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
               gap: 8,
             }}
           >
-            {f.cwe && <span>CWE: {f.cwe}</span>}
-            {f.cve && <span>CVE: {f.cve}</span>}
+            {f.cwe && <span>{f.cwe}</span>}
+            {f.cve && <span>{f.cve}</span>}
             {f.filePath && (
               <span>
                 {f.filePath}
@@ -198,23 +234,36 @@ function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
                   : ''}
               </span>
             )}
+            <span style={{ color: '#999' }}>Click to expand</span>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           <Badge>{f.source}</Badge>
-          <Badge>
-            {f.category === 'CODE'
-              ? getVulnerabilityType(f)
-              : 'Dependency'}
-          </Badge>
+          <Badge>{vulnType}</Badge>
         </div>
       </summary>
 
       <div style={{ padding: '0 10px 10px', borderTop: '1px solid #f0f0f0' }}>
-        {'description' in f && f.description && (
-          <p style={{ fontSize: 13, margin: '8px 0 0', color: '#333' }}>
-            {truncate(String(f.description), 500)}
-          </p>
+        {showTitle && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 500, color: '#888', marginBottom: 2 }}>
+              Scanner finding
+            </div>
+            <p style={{ fontSize: 13, margin: '0', color: '#333' }}>
+              {truncate(title, 500)}
+            </p>
+          </div>
+        )}
+
+        {description && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 500, color: '#888', marginBottom: 2 }}>
+              Description and remediation
+            </div>
+            <p style={{ fontSize: 13, margin: '0', color: '#333' }}>
+              {truncate(description, 500)}
+            </p>
+          </div>
         )}
 
         {'codeSnippet' in f && f.codeSnippet && (

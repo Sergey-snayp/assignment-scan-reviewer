@@ -332,7 +332,7 @@ frontend/
         ├── ScanProgress.tsx                       # Stage labels, clamped progress bar, SSE connection indicator
         ├── ScanCounters.tsx                       # Clickable filter buttons (All/Application/Dependency) with aria-pressed
         ├── RiskOverview.tsx                       # Severity summary, top-5 prioritized action cards with remediation
-        └── FindingsList.tsx                       # Two-level collapsible navigation: severity groups → individual findings
+        └── FindingsList.tsx                       # Two-level collapsible navigation with concise titles, labelled expanded sections
 ```
 
 ## Design Decisions
@@ -398,6 +398,7 @@ frontend/
 | Filter-aware empty states | Empty message changes per active filter: "No application vulnerabilities", "No dependency vulnerabilities", "No findings" |
 | User-facing category naming | Internal scanner categories (`CODE`/`DEPENDENCY`) are translated into user-friendly UI names: `CODE` → "Application", `DEPENDENCY` → "Dependency". Raw internal values never appear in the visible UI |
 | CWE-based vulnerability types | Application findings display a human-readable vulnerability type derived from CWE mapping (e.g. CWE-79 → "Cross-Site Scripting (XSS)"), with fallback chain: mapped CWE name → raw CWE ID → finding title → generic label |
+| Concise finding display titles | Collapsed headings use `<VulnType> in <filename>` for application findings and `<package> — <CVE>` for dependency findings instead of verbose scanner text. Full scanner title and description appear in labelled sections after expansion. Duplicate text between title and description is suppressed via whitespace-normalized comparison |
 | Severity-ordered display | Findings sorted CRITICAL→HIGH→MEDIUM→LOW→INFO→UNKNOWN; only non-empty groups rendered; presentation-only, no backend change |
 | RiskOverview with top-5 actions | Dependency findings grouped by package+version to avoid hundreds of duplicate actions; CODE findings shown individually with AI/scanner remediation; severity does not claim exploitability |
 | Dependency action remediation | Shows known fixed version when available; displays distinct versions without pretending to calculate a maximum when multiple exist |
