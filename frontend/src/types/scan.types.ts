@@ -18,6 +18,8 @@ export type FindingSource = 'SEMGREP' | 'OSV';
 
 export type FindingCategory = 'CODE' | 'DEPENDENCY';
 
+export type FindingFilter = 'ALL' | 'CODE' | 'DEPENDENCY';
+
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
 
 export type AiVerdict =

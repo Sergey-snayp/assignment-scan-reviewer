@@ -1,7 +1,8 @@
-import { Finding, FindingSummary, AiReview } from '../types/scan.types';
+import { Finding, FindingSummary, AiReview, FindingFilter } from '../types/scan.types';
 
 interface FindingsListProps {
   findings: readonly (Finding | FindingSummary)[];
+  activeFilter: FindingFilter;
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -20,10 +21,18 @@ const SEVERITY_ORDER: Record<string, number> = {
   INFO: 4,
 };
 
+const SEVERITY_GROUPS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO', 'UNKNOWN'] as const;
+
 const VERDICT_LABELS: Record<string, string> = {
   LIKELY_TRUE_POSITIVE: 'Likely True Positive',
   LIKELY_FALSE_POSITIVE: 'Likely False Positive',
   NEEDS_REVIEW: 'Needs Review',
+};
+
+const EMPTY_MESSAGES: Record<FindingFilter, string> = {
+  ALL: 'No findings',
+  CODE: 'No code findings',
+  DEPENDENCY: 'No dependency findings',
 };
 
 function truncate(text: string, max: number): string {
@@ -31,132 +40,180 @@ function truncate(text: string, max: number): string {
   return text.slice(0, max) + '…';
 }
 
-function sortBySeverity(
+function groupBySeverity(
   findings: readonly (Finding | FindingSummary)[],
-): (Finding | FindingSummary)[] {
-  return [...findings].sort((a, b) => {
-    const aOrder = SEVERITY_ORDER[a.severity] ?? 5;
-    const bOrder = SEVERITY_ORDER[b.severity] ?? 5;
-    return aOrder - bOrder;
-  });
+): Map<string, (Finding | FindingSummary)[]> {
+  const groups = new Map<string, (Finding | FindingSummary)[]>();
+
+  for (const sev of SEVERITY_GROUPS) {
+    groups.set(sev, []);
+  }
+
+  for (const f of findings) {
+    const key = SEVERITY_ORDER[f.severity] != null ? f.severity : 'UNKNOWN';
+    groups.get(key)!.push(f);
+  }
+
+  return groups;
 }
 
-export function FindingsList({ findings }: FindingsListProps) {
+export function FindingsList({ findings, activeFilter }: FindingsListProps) {
   if (findings.length === 0) {
     return (
       <div style={{ color: '#666', fontStyle: 'italic', padding: 16 }}>
-        No findings yet
+        {EMPTY_MESSAGES[activeFilter]}
       </div>
     );
   }
 
-  const sorted = sortBySeverity(findings);
+  const groups = groupBySeverity(findings);
 
   return (
     <div>
       <h3 style={{ marginBottom: 12 }}>Findings ({findings.length})</h3>
-      {sorted.map((f) => (
-        <details
-          key={f.id}
-          style={{
-            border: '1px solid #e0e0e0',
-            borderRadius: 6,
-            marginBottom: 8,
-            borderLeft: `4px solid ${SEVERITY_COLORS[f.severity] || '#999'}`,
-          }}
-        >
-          <summary
+      {SEVERITY_GROUPS.map((sev) => {
+        const items = groups.get(sev)!;
+        if (items.length === 0) return null;
+
+        const color = SEVERITY_COLORS[sev] || '#999';
+
+        return (
+          <details
+            key={sev}
             style={{
-              padding: 12,
-              cursor: 'pointer',
-              listStyle: 'none',
+              border: '1px solid #e0e0e0',
+              borderRadius: 6,
+              marginBottom: 10,
+              borderLeft: `4px solid ${color}`,
+            }}
+          >
+            <summary
+              style={{
+                padding: 12,
+                cursor: 'pointer',
+                listStyle: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontWeight: 500,
+                fontSize: 14,
+              }}
+            >
+              <span style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>&#9654;</span>
+              <Badge color={color} light={false}>{sev}</Badge>
+              <span>{items.length} finding{items.length !== 1 ? 's' : ''}</span>
+            </summary>
+
+            <div style={{ padding: '0 8px 8px' }}>
+              {items.map((f) => (
+                <FindingItem key={f.id} finding={f} />
+              ))}
+            </div>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
+function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
+  return (
+    <details
+      style={{
+        border: '1px solid #e0e0e0',
+        borderRadius: 6,
+        marginBottom: 6,
+        marginTop: 6,
+        borderLeft: `3px solid ${SEVERITY_COLORS[f.severity] || '#999'}`,
+      }}
+    >
+      <summary
+        style={{
+          padding: 10,
+          cursor: 'pointer',
+          listStyle: 'none',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>&#9654;</span>
+            <strong style={{ fontSize: 13 }}>{truncate(f.title, 200)}</strong>
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              color: '#666',
+              marginTop: 4,
+              marginLeft: 20,
               display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'flex-start',
               flexWrap: 'wrap',
               gap: 8,
             }}
           >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>&#9654;</span>
-                <strong style={{ fontSize: 14 }}>{truncate(f.title, 200)}</strong>
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: '#666',
-                  marginTop: 4,
-                  marginLeft: 20,
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                }}
-              >
-                {f.cwe && <span>CWE: {f.cwe}</span>}
-                {f.cve && <span>CVE: {f.cve}</span>}
-                {f.filePath && (
-                  <span>
-                    {f.filePath}
-                    {f.startLine != null ? `:${f.startLine}` : ''}
-                  </span>
-                )}
-                {f.packageName && (
-                  <span>
-                    {f.packageName}
-                    {'packageVersion' in f && f.packageVersion
-                      ? `@${f.packageVersion}`
-                      : ''}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-              <Badge color={SEVERITY_COLORS[f.severity] || '#999'} light={false}>
-                {f.severity}
-              </Badge>
-              <Badge>{f.source}</Badge>
-              <Badge>{f.category}</Badge>
-            </div>
-          </summary>
-
-          <div style={{ padding: '0 12px 12px', borderTop: '1px solid #f0f0f0' }}>
-            {'description' in f && f.description && (
-              <p style={{ fontSize: 13, margin: '8px 0 0', color: '#333' }}>
-                {truncate(String(f.description), 500)}
-              </p>
+            {f.cwe && <span>CWE: {f.cwe}</span>}
+            {f.cve && <span>CVE: {f.cve}</span>}
+            {f.filePath && (
+              <span>
+                {f.filePath}
+                {f.startLine != null ? `:${f.startLine}` : ''}
+              </span>
             )}
-
-            {'codeSnippet' in f && f.codeSnippet && (
-              <pre
-                style={{
-                  fontSize: 12,
-                  backgroundColor: '#f5f5f5',
-                  padding: 8,
-                  borderRadius: 4,
-                  overflow: 'auto',
-                  marginTop: 8,
-                  maxHeight: 200,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {truncate(String(f.codeSnippet), 2000)}
-              </pre>
+            {f.packageName && (
+              <span>
+                {f.packageName}
+                {'packageVersion' in f && f.packageVersion
+                  ? `@${f.packageVersion}`
+                  : ''}
+              </span>
             )}
-
-            {f.fixedVersion && (
-              <div style={{ fontSize: 13, marginTop: 8, color: '#333' }}>
-                <span style={{ fontWeight: 500 }}>Fixed in: </span>
-                {f.fixedVersion}
-              </div>
-            )}
-
-            {f.aiReview && <AiReviewBlock review={f.aiReview} />}
           </div>
-        </details>
-      ))}
-    </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <Badge>{f.source}</Badge>
+          <Badge>{f.category}</Badge>
+        </div>
+      </summary>
+
+      <div style={{ padding: '0 10px 10px', borderTop: '1px solid #f0f0f0' }}>
+        {'description' in f && f.description && (
+          <p style={{ fontSize: 13, margin: '8px 0 0', color: '#333' }}>
+            {truncate(String(f.description), 500)}
+          </p>
+        )}
+
+        {'codeSnippet' in f && f.codeSnippet && (
+          <pre
+            style={{
+              fontSize: 12,
+              backgroundColor: '#f5f5f5',
+              padding: 8,
+              borderRadius: 4,
+              overflow: 'auto',
+              marginTop: 8,
+              maxHeight: 200,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {truncate(String(f.codeSnippet), 2000)}
+          </pre>
+        )}
+
+        {f.fixedVersion && (
+          <div style={{ fontSize: 13, marginTop: 8, color: '#333' }}>
+            <span style={{ fontWeight: 500 }}>Fixed in: </span>
+            {f.fixedVersion}
+          </div>
+        )}
+
+        {f.aiReview && <AiReviewBlock review={f.aiReview} />}
+      </div>
+    </details>
   );
 }
 

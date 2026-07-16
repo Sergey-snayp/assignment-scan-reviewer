@@ -330,9 +330,9 @@ frontend/
     └── components/
         ├── RepositoryForm.tsx                     # Controlled input, local validation, async submit with guard
         ├── ScanProgress.tsx                       # Stage labels, clamped progress bar, SSE connection indicator
-        ├── ScanCounters.tsx                       # Code/Dependency/Total with defensive safeCount
+        ├── ScanCounters.tsx                       # Clickable filter buttons (All/Code/Dependency) with aria-pressed
         ├── RiskOverview.tsx                       # Severity summary, top-5 prioritized action cards with remediation
-        └── FindingsList.tsx                       # Collapsible details, severity-sorted, truncation, AI review block
+        └── FindingsList.tsx                       # Two-level collapsible navigation: severity groups → individual findings
 ```
 
 ## Design Decisions
@@ -393,7 +393,10 @@ frontend/
 | FindingsList `in` operator narrowing | Safely accesses REST-only fields (description, codeSnippet) on Finding\|FindingSummary union |
 | Text truncation in FindingsList | Caps title/description/snippet/AI text to prevent DOM overflow from large findings |
 | Findings collapsed by default | Each finding uses native `<details>/<summary>`; user independently expands/collapses each one |
-| Severity-ordered display | Findings sorted CRITICAL→HIGH→MEDIUM→LOW→INFO→unknown; stable sort preserves original order within same severity; presentation-only, no backend change |
+| Two-level collapsible navigation | Findings grouped by severity into collapsible `<details>` sections, each containing individually collapsible findings; both levels collapsed by default |
+| Clickable finding filters | ScanCounters doubles as filter buttons (ALL/CODE/DEPENDENCY) with `aria-pressed`; filter state resets on new scan; RiskOverview and FindingsList receive filtered findings |
+| Filter-aware empty states | Empty message changes per active filter: "No code findings", "No dependency findings", "No findings" |
+| Severity-ordered display | Findings sorted CRITICAL→HIGH→MEDIUM→LOW→INFO→UNKNOWN; only non-empty groups rendered; presentation-only, no backend change |
 | RiskOverview with top-5 actions | Dependency findings grouped by package+version to avoid hundreds of duplicate actions; CODE findings shown individually with AI/scanner remediation; severity does not claim exploitability |
 | Dependency action remediation | Shows known fixed version when available; displays distinct versions without pretending to calculate a maximum when multiple exist |
 | CODE action remediation priority | Uses AI suggestedFix first, then scanner description, then generic review guidance |

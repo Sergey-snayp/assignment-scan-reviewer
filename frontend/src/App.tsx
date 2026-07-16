@@ -12,6 +12,7 @@ import {
   ScanStatus,
   FindingSummary,
   Finding,
+  FindingFilter,
 } from './types/scan.types';
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FindingFilter>('ALL');
 
   const generationRef = useRef(0);
   const refreshingRef = useRef(false);
@@ -38,6 +40,7 @@ export default function App() {
     setDetail(null);
     setLiveFindings([]);
     setScanId(null);
+    setFilter('ALL');
     setSubmitting(true);
 
     try {
@@ -236,6 +239,11 @@ export default function App() {
     ? liveFindings
     : (detail?.findings ?? []);
 
+  const filteredFindings: readonly (Finding | FindingSummary)[] =
+    filter === 'ALL'
+      ? displayFindings
+      : displayFindings.filter((f) => f.category === filter);
+
   return (
     <div
       style={{
@@ -276,6 +284,8 @@ export default function App() {
                 codeFindings={displayCodeFindings}
                 dependencyFindings={displayDepFindings}
                 totalFindings={displayTotalFindings}
+                selectedFilter={filter}
+                onFilterChange={setFilter}
               />
             </>
           )}
@@ -292,8 +302,14 @@ export default function App() {
             </div>
           )}
 
-          <RiskOverview findings={displayFindings} />
-          <FindingsList findings={displayFindings} />
+          {filter !== 'ALL' && (
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 8 }}>
+              Showing: {filteredFindings.length} finding{filteredFindings.length !== 1 ? 's' : ''}
+            </div>
+          )}
+
+          <RiskOverview findings={filteredFindings} />
+          <FindingsList findings={filteredFindings} activeFilter={filter} />
         </div>
       )}
     </div>
