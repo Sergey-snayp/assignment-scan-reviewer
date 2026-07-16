@@ -41,6 +41,7 @@ Frontend: http://localhost:5173
 | `DATABASE_URL` | `postgresql://scanner:scanner@localhost:5432/scanner` | PostgreSQL connection string |
 | `REDIS_HOST` | `localhost` | Redis host for BullMQ and pub/sub |
 | `REDIS_PORT` | `6379` | Redis port |
+| `REDIS_PASSWORD` | — | Optional. Redis authentication password |
 | `OPENAI_API_KEY` | — | Optional. Enables AI review of CODE findings |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model used for structured output review |
 | `SEMGREP_BINARY` | `semgrep` | Path to Semgrep CLI binary |
@@ -65,20 +66,23 @@ Frontend: http://localhost:5173
 
 ```
 1. POST /scans { repositoryUrl }
-2. ScansService creates Scan row (PENDING), enqueues BullMQ job
+2. ScansService creates Scan row (QUEUED), enqueues BullMQ job
+   - Queue: 'security-scans', job: 'scan-repository'
+   - Job payload contains only { scanId } — no credentials or config
+   - Deterministic job ID prevents duplicate enqueue
 3. ScanProcessor picks up the job:
-   a. CLONING  — git clone --depth 1 into temp dir
-   b. SCANNING — Semgrep + OSV-Scanner run in parallel
-   c. Normalize — scanner-specific output → NormalizedFinding[]
-   d. Deduplicate — SHA-256 fingerprint, cross-scanner dedup by canonical identifiers
-   e. Save findings to PostgreSQL (upsert by scanId + fingerprint)
-   f. ANALYZING — for each CODE finding:
-      - ts-morph collects context (enclosing function, imports, calls)
+   a. CLONING        — git clone --depth 1 into temp dir
+   b. SCANNING       — Semgrep + OSV-Scanner run in parallel
+   c. DEDUPLICATING  — SHA-256 fingerprint, cross-scanner dedup by canonical identifiers
+   d. Save findings to PostgreSQL (upsert by scanId + fingerprint)
+   e. COLLECTING_CONTEXT — ts-morph extracts enclosing function, imports, calls
+   f. AI_REVIEW      — for each CODE finding:
       - OpenAI reviews with structured output (verdict, confidence, explanation, suggestedFix)
       - AI review is advisory — never claims conclusive confirmation
       - AI failures are caught per-finding — they never fail the scan
+      - Skipped entirely if no API key (AI_REVIEW_SKIPPED event)
    g. COMPLETED
-4. Each step publishes ScanEvent via Redis Pub/Sub
+4. Each step publishes a typed ScanEvent via Redis Pub/Sub
 5. GET /scans/:id/events (SSE) streams events to the frontend
 6. React renders live progress, counters, and findings list
 ```
@@ -101,8 +105,8 @@ Frontend: http://localhost:5173
 | `id` | UUID | Primary key |
 | `repositoryUrl` | String | The scanned repository URL (GitHub only) |
 | `commitSha` | String? | Commit SHA of the cloned repository |
-| `status` | Enum | `PENDING` → `CLONING` → `SCANNING` → `ANALYZING` → `COMPLETED` / `FAILED` |
-| `stage` | Enum? | Current pipeline stage |
+| `status` | Enum | `QUEUED` → `RUNNING` → `COMPLETED` / `FAILED` |
+| `stage` | Enum? | `QUEUED` → `CLONING` → `SCANNING` → `DEDUPLICATING` → `COLLECTING_CONTEXT` → `AI_REVIEW` → `COMPLETED` / `FAILED` |
 | `error` | String? | Safe error message if status is FAILED |
 | `createdAt` | DateTime | |
 | `updatedAt` | DateTime | |
@@ -217,20 +221,22 @@ Returns `CodeContext { symbolName?, code, imports[], calls[] }`. Imports and cal
 
 ## SSE Events
 
-Each event is a JSON `ScanEvent`:
+`ScanEvent` is a discriminated union — each event has a `type` field and event-specific payload. No generic envelope, no timestamps or correlation IDs.
 
-```typescript
-{
-  scanId: string,
-  status: 'PENDING' | 'CLONING' | 'SCANNING' | 'ANALYZING' | 'COMPLETED' | 'FAILED',
-  step?: string,
-  progress?: { totalFindings?: number, analyzedFindings?: number },
-  error?: string,
-  timestamp: string
-}
-```
+| Event | Key fields | When |
+|---|---|---|
+| `STAGE_CHANGED` | `stage`, `progress` (0–100) | Pipeline enters a new stage |
+| `SCANNERS_COMPLETED` | `codeFindings`, `dependencyFindings` | Both scanners finished |
+| `DEDUPLICATION_COMPLETED` | `before`, `after` | Dedup reduced finding count |
+| `AI_REVIEW_PROGRESS` | `completed`, `total` | Each AI review finishes |
+| `FINDING_READY` | `finding: FindingSummary` | A finding is persisted (with or without AI review) |
+| `AI_REVIEW_SKIPPED` | `reason: 'NOT_CONFIGURED'` | No OpenAI API key |
+| `SCAN_COMPLETED` | — | Scan finished successfully |
+| `SCAN_FAILED` | `message` (safe, no internals) | Scan failed |
 
-Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /scans/:id/events`.
+`FindingSummary` is a compact subset of Finding with optional nested `aiReview` (verdict, confidence, explanation, suggestedFix).
+
+Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /scans/:id/events`. Two long-lived Redis connections (publisher + shared subscriber). Multiple SSE clients for the same scan share one Redis subscription with local fan-out. Terminal events (`SCAN_COMPLETED`, `SCAN_FAILED`) auto-complete all observers and clean up channel state. Events are validated before publishing — no Zod, plain runtime checks. Redis Pub/Sub does not replay missed events; PostgreSQL and REST endpoints remain the source of truth.
 
 ## Security Considerations
 
@@ -255,7 +261,10 @@ backend/
     │   ├── scans.controller.ts                    # REST + SSE endpoints
     │   ├── scans.service.ts                       # Scan CRUD, enqueues BullMQ jobs
     │   ├── scan.processor.ts                      # BullMQ WorkerHost — orchestrates the pipeline
-    │   └── scan-events.service.ts                 # Redis Pub/Sub publish + Observable subscribe
+    │   ├── scan.queue.ts                          # BullMQ queue 'security-scans', deterministic job ID
+    │   ├── scan.types.ts                          # ScanStatus, ScanStage, FindingSummary, ScanEvent union
+    │   ├── scan-events.service.ts                 # Redis Pub/Sub publish + shared subscriber Observable
+    │   └── dto/create-scan.dto.ts                 # @Matches with GITHUB_URL_RE validation
     ├── repository/
     │   └── repository-cloner.service.ts           # git clone --depth 1, strict GitHub URL validation
     ├── scanners/
@@ -319,3 +328,9 @@ frontend/
 | `maxRetries: 0` on OpenAI client | Prevents SDK retry loop; scan-level retry is sufficient |
 | Glob-level exclusions in ts-morph | Avoids loading node_modules/dist into the project at file-add time |
 | Fallback fingerprint with title+description | Prevents over-dedup of unrelated malformed findings with all canonical fields missing |
+| Deterministic BullMQ job ID | Prevents duplicate enqueue for the same scan |
+| Job payload contains only scanId | No credentials, URLs, or config in the queue — processor reads from DB |
+| `@Matches` over `@IsUrl` in DTO | Standard `@IsUrl` cannot enforce strict GitHub-only format; regex matches RepositoryClonerService |
+| Shared Redis subscriber with local fan-out | One Redis subscription per scan channel, multiple SSE clients fan out in-memory |
+| Terminal events auto-complete observers | Prevents leaking SSE connections after scan finishes |
+| Event validation before publish | Catches invalid progress/counter values at the source, not downstream |
