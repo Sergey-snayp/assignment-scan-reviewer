@@ -1,43 +1,25 @@
-export enum FindingSource {
-  SEMGREP = 'SEMGREP',
-  OSV = 'OSV',
-}
+export type FindingSource = 'SEMGREP' | 'OSV';
 
-export enum FindingType {
-  CODE = 'CODE',
-  DEPENDENCY = 'DEPENDENCY',
-}
+export type FindingCategory = 'CODE' | 'DEPENDENCY';
 
-export enum Severity {
-  CRITICAL = 'CRITICAL',
-  HIGH = 'HIGH',
-  MEDIUM = 'MEDIUM',
-  LOW = 'LOW',
-  INFO = 'INFO',
-}
+export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
 
 export interface NormalizedFinding {
-  fingerprint: string;
   source: FindingSource;
-  type: FindingType;
+  category: FindingCategory;
   severity: Severity;
+  ruleId?: string;
   title: string;
   description: string;
+  cwe?: string;
+  cve?: string;
   filePath?: string;
   startLine?: number;
   endLine?: number;
-  snippet?: string;
-  ruleId?: string;
+  codeSnippet?: string;
   packageName?: string;
   packageVersion?: string;
   fixedVersion?: string;
-  cveIds: string[];
-}
-
-export interface EnrichedFinding extends NormalizedFinding {
-  contextSnippet?: string;
-  aiExplanation?: string;
-  aiSuggestion?: string;
-  aiSeverity?: Severity;
-  aiConfidence?: number;
+  rawPayload: Record<string, unknown>;
+  fingerprint?: string;
 }

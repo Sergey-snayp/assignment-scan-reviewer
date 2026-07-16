@@ -1,5 +1,6 @@
 export interface CodeContext {
-  snippet: string;
-  enclosingFunction?: string;
-  enclosingClassName?: string;
+  symbolName?: string;
+  code: string;
+  imports: string[];
+  calls: string[];
 }

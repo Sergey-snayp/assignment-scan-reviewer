@@ -32,11 +32,12 @@ export interface Finding {
   packageVersion?: string;
   fixedVersion?: string;
   cveIds: string[];
-  aiExplanation?: string;
-  aiSuggestion?: string;
-  aiSeverity?: string;
-  aiConfidence?: number;
-  contextSnippet?: string;
+  aiReview?: {
+    verdict: 'LIKELY_TRUE_POSITIVE' | 'LIKELY_FALSE_POSITIVE' | 'NEEDS_REVIEW';
+    confidence: number;
+    explanation: string;
+    suggestedFix?: string;
+  };
 }
 
 export interface ScanProgress {

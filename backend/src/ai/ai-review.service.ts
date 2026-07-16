@@ -27,8 +27,9 @@ export class AiReviewService {
           role: 'system',
           content:
             'You are a security expert reviewing code findings from static analysis. ' +
-            'Analyze the finding in context and assess whether it is a real vulnerability, ' +
-            'its actual severity, and how to fix it.',
+            'Analyze the finding in context and provide an advisory verdict. ' +
+            'You must not claim a vulnerability is conclusively confirmed — ' +
+            'use LIKELY_TRUE_POSITIVE, LIKELY_FALSE_POSITIVE, or NEEDS_REVIEW.',
         },
         {
           role: 'user',
@@ -45,21 +46,24 @@ export class AiReviewService {
 
   private buildPrompt(finding: NormalizedFinding, context: CodeContext): string {
     const parts = [
-      `Rule: ${finding.ruleId}`,
+      `Rule: ${finding.ruleId ?? 'N/A'}`,
       `Severity: ${finding.severity}`,
       `Title: ${finding.title}`,
       `Description: ${finding.description}`,
-      `File: ${finding.filePath}:${finding.startLine}-${finding.endLine}`,
+      `File: ${finding.filePath ?? 'N/A'}:${finding.startLine ?? '?'}-${finding.endLine ?? '?'}`,
       '',
       'Code context:',
-      context.snippet,
+      context.code,
     ];
 
-    if (context.enclosingFunction) {
-      parts.push('', 'Enclosing function:', context.enclosingFunction);
+    if (context.symbolName) {
+      parts.push('', `Enclosing symbol: ${context.symbolName}`);
     }
-    if (context.enclosingClassName) {
-      parts.push('', `Class: ${context.enclosingClassName}`);
+    if (context.imports.length > 0) {
+      parts.push('', 'Imports:', ...context.imports);
+    }
+    if (context.calls.length > 0) {
+      parts.push('', 'Calls in scope:', ...context.calls);
     }
 
     return parts.join('\n');

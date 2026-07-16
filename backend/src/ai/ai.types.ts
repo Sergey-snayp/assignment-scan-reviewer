@@ -1,7 +1,8 @@
-export interface AiReviewResult {
-  explanation: string;
-  suggestion: string;
-  adjustedSeverity: string;
+export type AiVerdict = 'LIKELY_TRUE_POSITIVE' | 'LIKELY_FALSE_POSITIVE' | 'NEEDS_REVIEW';
+
+export interface AiReview {
+  verdict: AiVerdict;
   confidence: number;
-  isFalsePositive: boolean;
+  explanation: string;
+  suggestedFix?: string;
 }
