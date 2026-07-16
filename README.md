@@ -2,19 +2,35 @@
 
 AI-assisted repository security scanner. Scans public GitHub repositories using Semgrep and OSV-Scanner, deduplicates findings across scanners, collects code context with ts-morph, and provides advisory AI review via OpenAI structured output.
 
-## Prerequisites
+## Quick Start (Docker)
+
+```bash
+cp .env.example .env
+# Optionally set OPENAI_API_KEY in .env for AI review
+
+docker compose up -d
+```
+
+Frontend: http://localhost:5173
+Backend API: http://localhost:3000
+
+All four services (PostgreSQL, Redis, backend, frontend) start with health checks. The backend entrypoint runs `prisma db push` automatically on first start.
+
+To stop: `docker compose down` (add `-v` to also remove the database volume).
+
+## Prerequisites (local dev)
 
 - Node.js 20+
 - Docker & Docker Compose
 - Semgrep CLI (`pip install semgrep`)
-- OSV-Scanner CLI (`go install github.com/google/osv-scanner/cmd/osv-scanner@latest`)
+- OSV-Scanner CLI v2+ (binary from [GitHub releases](https://github.com/google/osv-scanner/releases))
 - OpenAI API key (optional — scan works without it, AI review is skipped)
 
-## Setup
+## Local Development Setup
 
 ```bash
 # Start PostgreSQL and Redis
-docker compose up -d
+docker compose up -d postgres redis
 
 # Backend
 cd backend
@@ -22,7 +38,7 @@ cp .env.example .env
 # Edit .env — set OPENAI_API_KEY
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma db push
 npm run start:dev
 
 # Frontend (separate terminal)
@@ -301,6 +317,9 @@ backend/
         ├── hash.util.ts                           # sha256Parts — type-prefixed encoding
         └── path.util.ts                           # normalizeRelativePath, normalizeCodeSnippet
 
+docker-compose.yml                                # 4 services: postgres, redis, backend, frontend
+.env.example                                      # Root-level env vars for Compose
+
 frontend/
 └── src/
     ├── main.tsx                                   # ReactDOM bootstrap, StrictMode, root element guard
@@ -370,3 +389,12 @@ frontend/
 | ScanCounters safeCount defense | Displays 0 for NaN, Infinity, or negative values from malformed events |
 | FindingsList `in` operator narrowing | Safely accesses REST-only fields (description, codeSnippet) on Finding\|FindingSummary union |
 | Text truncation in FindingsList | Caps title/description/snippet/AI text to prevent DOM overflow from large findings |
+| Multi-stage Docker builds | Builder stage compiles; runtime stage has only production deps + CLI tools |
+| `tini` init process | Proper signal forwarding and zombie reaping in the backend container |
+| Non-root `scanner` user | Container runs as unprivileged user after setup |
+| `prisma db push --skip-generate` in entrypoint | No migrations directory; schema sync at startup, generated client from build |
+| OpenSSL in builder stage | Ensures Prisma generates engine for the correct OpenSSL version (3.0.x) |
+| OSV-Scanner SHA256 checksum verification | Downloaded binary verified against published checksums before install |
+| PostgreSQL/Redis ports not exposed to host | Only backend connects to them via Docker network |
+| Frontend health check uses `127.0.0.1` | Alpine resolves `localhost` to IPv6 `::1`; nginx listens on IPv4 only |
+| `VITE_API_BASE_URL` as Docker build arg | Baked into the frontend bundle at build time for production |
