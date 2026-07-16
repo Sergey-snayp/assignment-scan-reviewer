@@ -7,43 +7,106 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum ScanStatus {
+  PENDING
+  CLONING
+  SCANNING
+  ANALYZING
+  COMPLETED
+  FAILED
+}
+
+enum ScanStage {
+  CLONE
+  SEMGREP
+  OSV
+  DEDUP
+  CONTEXT
+  AI_REVIEW
+  SAVE
+}
+
+enum FindingSource {
+  SEMGREP
+  OSV
+}
+
+enum FindingCategory {
+  CODE
+  DEPENDENCY
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum AiVerdict {
+  CONFIRMED
+  LIKELY
+  FALSE_POSITIVE
+  NEEDS_REVIEW
+}
+
 model Scan {
-  id            String    @id @default(uuid())
-  repositoryUrl String
-  status        String    @default("PENDING")
-  error         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  completedAt   DateTime?
-  findings      Finding[]
+  id                     String     @id @default(uuid())
+  repositoryUrl          String
+  commitSha              String?
+  status                 ScanStatus @default(PENDING)
+  currentStage           ScanStage?
+  progress               Int        @default(0)
+  codeFindingsCount      Int        @default(0)
+  dependencyFindingsCount Int       @default(0)
+  uniqueFindingsCount    Int        @default(0)
+  aiReviewedCount        Int        @default(0)
+  error                  String?
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+  findings               Finding[]
+
+  @@index([status])
 }
 
 model Finding {
-  id             String   @id @default(uuid())
+  id             String          @id @default(uuid())
   scanId         String
-  scan           Scan     @relation(fields: [scanId], references: [id])
+  scan           Scan            @relation(fields: [scanId], references: [id])
   fingerprint    String
-  source         String
-  type           String
-  severity       String
+  source         FindingSource
+  category       FindingCategory
+  severity       Severity
+  ruleId         String?
   title          String
   description    String
+  cwe            String?
+  cve            String?
   filePath       String?
   startLine      Int?
   endLine        Int?
-  snippet        String?
-  ruleId         String?
+  codeSnippet    String?
   packageName    String?
   packageVersion String?
   fixedVersion   String?
-  cveIds         String[]
-  aiExplanation  String?
-  aiSuggestion   String?
-  aiSeverity     String?
-  aiConfidence   Float?
-  contextSnippet String?
-  createdAt      DateTime @default(now())
+  rawPayload     Json
+  createdAt      DateTime        @default(now())
+  aiReview       AiReview?
 
   @@unique([scanId, fingerprint])
   @@index([scanId])
+  @@index([category])
+  @@index([severity])
+}
+
+model AiReview {
+  id           String    @id @default(uuid())
+  findingId    String    @unique
+  finding      Finding   @relation(fields: [findingId], references: [id])
+  verdict      AiVerdict
+  confidence   Float
+  explanation  String
+  suggestedFix String?
+  createdAt    DateTime  @default(now())
 }
