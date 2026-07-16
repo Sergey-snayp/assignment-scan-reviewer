@@ -305,9 +305,9 @@ frontend/
 └── src/
     ├── main.tsx
     ├── App.tsx
-    ├── api/scans.api.ts                           # fetch-based API client
-    ├── hooks/use-scan-events.ts                   # EventSource hook
-    ├── types/scan.types.ts                        # Frontend types with nested aiReview
+    ├── api/scans.api.ts                           # createScan, getScan, getScanEventsUrl — fetch-based, safe errors
+    ├── hooks/use-scan-events.ts                   # EventSource hook, ref-based handlers, terminal auto-close
+    ├── types/scan.types.ts                        # ScanDetail, Finding, FindingSummary, ScanEvent union, AiReview
     └── components/
         ├── RepositoryForm.tsx
         ├── ScanProgress.tsx
@@ -353,3 +353,10 @@ frontend/
 | CORS restricted to FRONTEND_ORIGIN | Explicit origin allowlist; no wildcard, no credentials |
 | `forbidNonWhitelisted` in ValidationPipe | Rejects requests with unexpected properties — defense against mass assignment |
 | Listen on `0.0.0.0` | Required for Docker container networking; localhost-only would block container access |
+| `VITE_API_BASE_URL` with trailing-slash strip | Single env var for API base; normalizing prevents double-slash in URLs |
+| API error messages capped at 300 chars | Prevents server-generated HTML or stack traces from leaking into UI |
+| Ref-based SSE handlers | Avoids EventSource reconnect when handler identity changes between renders |
+| SSE event type whitelist validation | Ignores unknown event types from future backend versions without crashing |
+| Terminal events close EventSource | Prevents leaked connections after scan finishes; no manual retry over native reconnect |
+| Frontend Finding excludes rawPayload | Large scanner JSON stays server-side; API select already omits it |
+| `encodeURIComponent` on path params | Prevents injection via crafted scan IDs in URL construction |
