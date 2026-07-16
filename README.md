@@ -115,7 +115,7 @@ Frontend: http://localhost:5173
 |---|---|---|
 | `POST` | `/scans` | Create a scan. Body: `{ "repositoryUrl": "https://github.com/owner/repo" }`. Returns `{ id, status: "QUEUED" }`. |
 | `GET` | `/scans/:scanId` | Get scan with findings. Returns status, stage, progress, counters, findings with AI reviews. |
-| `GET` | `/scans/:scanId/events` | SSE stream of typed `ScanEvent` messages. Verifies scan exists before opening. |
+| `GET` | `/scans/:scanId/events` | SSE stream of typed `ScanEvent` messages. Emits SSE error event if scan does not exist (NestJS `@Sse` sends HTTP 200 before Observable evaluates). |
 
 ## Data Model
 
@@ -364,7 +364,7 @@ frontend/
 | Enqueue failure marks scan FAILED | Prevents scan stuck in QUEUED if Redis is unreachable |
 | Prisma→app status/stage mapping | Prisma enums map to app-layer unions (PENDING→QUEUED, CLONING/SCANNING/ANALYZING→RUNNING) |
 | getById excludes internal fields | No commitSha, clone path, rawPayload, BullMQ data in API response |
-| SSE subscribe verifies scan exists | Returns 404 before opening stream, not after first message |
+| SSE subscribe verifies scan exists | NestJS `@Sse` opens HTTP 200 before the Observable executes, so a missing scan emits an SSE error event (`data: Scan not found`) rather than HTTP 404. The client receives the error on the first message. |
 | Worker concurrency 1 | One scan at a time; avoids resource contention on CLI tools and temp dirs |
 | Retry-aware failure handling | Non-final attempts rethrow for BullMQ retry; final attempt marks FAILED + publishes SCAN_FAILED |
 | Repository cleanup in `finally` | Cloned source removed on every exit path — success, failure, and retry |

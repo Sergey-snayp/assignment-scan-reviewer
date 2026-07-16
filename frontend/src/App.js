@@ -15,6 +15,7 @@ export default function App() {
     const [error, setError] = useState(null);
     const [warning, setWarning] = useState(null);
     const [aiMessage, setAiMessage] = useState(null);
+    const [filter, setFilter] = useState('ALL');
     const generationRef = useRef(0);
     const refreshingRef = useRef(false);
     const scanActive = !!scanId && (!detail || detail.status === 'QUEUED' || detail.status === 'RUNNING');
@@ -27,6 +28,7 @@ export default function App() {
         setDetail(null);
         setLiveFindings([]);
         setScanId(null);
+        setFilter('ALL');
         setSubmitting(true);
         try {
             const result = await createScan(repositoryUrl);
@@ -215,10 +217,13 @@ export default function App() {
     const displayFindings = hasLive
         ? liveFindings
         : (detail?.findings ?? []);
+    const filteredFindings = filter === 'ALL'
+        ? displayFindings
+        : displayFindings.filter((f) => f.category === filter);
     return (_jsxs("div", { style: {
             maxWidth: 900,
             margin: '0 auto',
             padding: '24px 16px',
             fontFamily: 'system-ui, sans-serif',
-        }, children: [_jsx("h1", { style: { marginBottom: 4 }, children: "Security Scanner" }), _jsx("p", { style: { color: '#666', marginTop: 0, marginBottom: 20 }, children: "Scan public GitHub repositories for security vulnerabilities" }), _jsx(RepositoryForm, { disabled: formDisabled, onSubmit: handleSubmit }), error && (_jsx("div", { style: { color: '#d32f2f', marginTop: 12, fontSize: 14 }, children: error })), warning && (_jsx("div", { style: { color: '#f57c00', marginTop: 12, fontSize: 14 }, children: warning })), scanId && (_jsxs("div", { style: { marginTop: 20 }, children: [_jsxs("div", { style: { fontSize: 12, color: '#999', marginBottom: 12 }, children: ["Scan: ", scanId] }), detail && (_jsxs(_Fragment, { children: [_jsx(ScanProgress, { stage: detail.stage, progress: detail.progress, connected: connected }), _jsx(ScanCounters, { codeFindings: displayCodeFindings, dependencyFindings: displayDepFindings, totalFindings: displayTotalFindings })] })), detail?.status === 'FAILED' && detail.errorMessage && (_jsx("div", { style: { color: '#d32f2f', fontSize: 14, marginBottom: 12 }, children: detail.errorMessage })), aiMessage && (_jsx("div", { style: { fontSize: 13, color: '#666', marginBottom: 12 }, children: aiMessage })), _jsx(RiskOverview, { findings: displayFindings }), _jsx(FindingsList, { findings: displayFindings })] }))] }));
+        }, children: [_jsx("h1", { style: { marginBottom: 4 }, children: "Security Scanner" }), _jsx("p", { style: { color: '#666', marginTop: 0, marginBottom: 20 }, children: "Scan public GitHub repositories for security vulnerabilities" }), _jsx(RepositoryForm, { disabled: formDisabled, onSubmit: handleSubmit }), error && (_jsx("div", { style: { color: '#d32f2f', marginTop: 12, fontSize: 14 }, children: error })), warning && (_jsx("div", { style: { color: '#f57c00', marginTop: 12, fontSize: 14 }, children: warning })), scanId && (_jsxs("div", { style: { marginTop: 20 }, children: [_jsxs("div", { style: { fontSize: 12, color: '#999', marginBottom: 12 }, children: ["Scan: ", scanId] }), detail && (_jsxs(_Fragment, { children: [_jsx(ScanProgress, { stage: detail.stage, progress: detail.progress, connected: connected }), _jsx(ScanCounters, { codeFindings: displayCodeFindings, dependencyFindings: displayDepFindings, totalFindings: displayTotalFindings, selectedFilter: filter, onFilterChange: setFilter })] })), detail?.status === 'FAILED' && detail.errorMessage && (_jsx("div", { style: { color: '#d32f2f', fontSize: 14, marginBottom: 12 }, children: detail.errorMessage })), aiMessage && (_jsx("div", { style: { fontSize: 13, color: '#666', marginBottom: 12 }, children: aiMessage })), filter !== 'ALL' && (_jsxs("div", { style: { fontSize: 13, color: '#666', marginBottom: 8 }, children: ["Showing: ", filteredFindings.length, ' ', filter === 'CODE' ? 'application' : 'dependency', ' ', "vulnerabilit", filteredFindings.length !== 1 ? 'ies' : 'y'] })), _jsx(RiskOverview, { findings: filteredFindings }), _jsx(FindingsList, { findings: filteredFindings, activeFilter: filter })] }))] }));
 }

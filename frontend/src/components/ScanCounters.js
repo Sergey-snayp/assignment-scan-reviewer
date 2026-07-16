@@ -4,14 +4,34 @@ function safeCount(value) {
         return 0;
     return Math.floor(value);
 }
-const counterStyle = {
+const baseStyle = {
     display: 'inline-block',
     padding: '8px 16px',
     textAlign: 'center',
-    backgroundColor: '#f5f5f5',
     borderRadius: 4,
     minWidth: 80,
+    border: '2px solid transparent',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
 };
-export function ScanCounters({ codeFindings, dependencyFindings, totalFindings, }) {
-    return (_jsxs("div", { style: { display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }, children: [_jsxs("div", { style: counterStyle, children: [_jsx("div", { style: { fontSize: 20, fontWeight: 600 }, children: safeCount(totalFindings) }), _jsx("div", { style: { fontSize: 12, color: '#666' }, children: "Total" })] }), _jsxs("div", { style: counterStyle, children: [_jsx("div", { style: { fontSize: 20, fontWeight: 600 }, children: safeCount(codeFindings) }), _jsx("div", { style: { fontSize: 12, color: '#666' }, children: "Code" })] }), _jsxs("div", { style: counterStyle, children: [_jsx("div", { style: { fontSize: 20, fontWeight: 600 }, children: safeCount(dependencyFindings) }), _jsx("div", { style: { fontSize: 12, color: '#666' }, children: "Dependency" })] })] }));
+function counterStyle(active) {
+    return {
+        ...baseStyle,
+        backgroundColor: active ? '#1976d2' : '#f5f5f5',
+        color: active ? '#fff' : 'inherit',
+        borderColor: active ? '#1565c0' : 'transparent',
+    };
+}
+export function ScanCounters({ codeFindings, dependencyFindings, totalFindings, selectedFilter, onFilterChange, }) {
+    const filters = [
+        { filter: 'ALL', label: 'Total', count: totalFindings },
+        { filter: 'CODE', label: 'Application', count: codeFindings },
+        { filter: 'DEPENDENCY', label: 'Dependency', count: dependencyFindings },
+    ];
+    return (_jsx("div", { style: { display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }, children: filters.map(({ filter, label, count }) => (_jsxs("button", { type: "button", style: counterStyle(selectedFilter === filter), "aria-pressed": selectedFilter === filter, onClick: () => onFilterChange(filter), children: [_jsx("div", { style: { fontSize: 20, fontWeight: 600 }, children: safeCount(count) }), _jsx("div", { style: {
+                        fontSize: 12,
+                        color: selectedFilter === filter ? 'rgba(255,255,255,0.85)' : '#666',
+                    }, children: label })] }, filter))) }));
 }
