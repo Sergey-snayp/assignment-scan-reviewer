@@ -5,6 +5,7 @@ import { RepositoryForm } from './components/RepositoryForm';
 import { ScanProgress } from './components/ScanProgress';
 import { ScanCounters } from './components/ScanCounters';
 import { FindingsList } from './components/FindingsList';
+import { RiskOverview } from './components/RiskOverview';
 import {
   ScanDetail,
   ScanEvent,
@@ -291,6 +292,7 @@ export default function App() {
             </div>
           )}
 
+          <RiskOverview findings={displayFindings} />
           <FindingsList findings={displayFindings} />
         </div>
       )}

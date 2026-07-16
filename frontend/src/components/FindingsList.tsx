@@ -12,6 +12,14 @@ const SEVERITY_COLORS: Record<string, string> = {
   INFO: '#1976d2',
 };
 
+const SEVERITY_ORDER: Record<string, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+  INFO: 4,
+};
+
 const VERDICT_LABELS: Record<string, string> = {
   LIKELY_TRUE_POSITIVE: 'Likely True Positive',
   LIKELY_FALSE_POSITIVE: 'Likely False Positive',
@@ -23,6 +31,16 @@ function truncate(text: string, max: number): string {
   return text.slice(0, max) + '…';
 }
 
+function sortBySeverity(
+  findings: readonly (Finding | FindingSummary)[],
+): (Finding | FindingSummary)[] {
+  return [...findings].sort((a, b) => {
+    const aOrder = SEVERITY_ORDER[a.severity] ?? 5;
+    const bOrder = SEVERITY_ORDER[b.severity] ?? 5;
+    return aOrder - bOrder;
+  });
+}
+
 export function FindingsList({ findings }: FindingsListProps) {
   if (findings.length === 0) {
     return (
@@ -32,22 +50,26 @@ export function FindingsList({ findings }: FindingsListProps) {
     );
   }
 
+  const sorted = sortBySeverity(findings);
+
   return (
     <div>
       <h3 style={{ marginBottom: 12 }}>Findings ({findings.length})</h3>
-      {findings.map((f) => (
-        <div
+      {sorted.map((f) => (
+        <details
           key={f.id}
           style={{
             border: '1px solid #e0e0e0',
             borderRadius: 6,
-            padding: 12,
             marginBottom: 8,
             borderLeft: `4px solid ${SEVERITY_COLORS[f.severity] || '#999'}`,
           }}
         >
-          <div
+          <summary
             style={{
+              padding: 12,
+              cursor: 'pointer',
+              listStyle: 'none',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'flex-start',
@@ -55,7 +77,40 @@ export function FindingsList({ findings }: FindingsListProps) {
               gap: 8,
             }}
           >
-            <strong style={{ fontSize: 14 }}>{truncate(f.title, 200)}</strong>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 12, color: '#999', flexShrink: 0 }}>&#9654;</span>
+                <strong style={{ fontSize: 14 }}>{truncate(f.title, 200)}</strong>
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: '#666',
+                  marginTop: 4,
+                  marginLeft: 20,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                {f.cwe && <span>CWE: {f.cwe}</span>}
+                {f.cve && <span>CVE: {f.cve}</span>}
+                {f.filePath && (
+                  <span>
+                    {f.filePath}
+                    {f.startLine != null ? `:${f.startLine}` : ''}
+                  </span>
+                )}
+                {f.packageName && (
+                  <span>
+                    {f.packageName}
+                    {'packageVersion' in f && f.packageVersion
+                      ? `@${f.packageVersion}`
+                      : ''}
+                  </span>
+                )}
+              </div>
+            </div>
             <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
               <Badge color={SEVERITY_COLORS[f.severity] || '#999'} light={false}>
                 {f.severity}
@@ -63,63 +118,43 @@ export function FindingsList({ findings }: FindingsListProps) {
               <Badge>{f.source}</Badge>
               <Badge>{f.category}</Badge>
             </div>
-          </div>
+          </summary>
 
-          <div
-            style={{
-              fontSize: 12,
-              color: '#666',
-              marginTop: 4,
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-            }}
-          >
-            {f.cwe && <span>CWE: {f.cwe}</span>}
-            {f.cve && <span>CVE: {f.cve}</span>}
-            {f.filePath && (
-              <span>
-                {f.filePath}
-                {f.startLine != null ? `:${f.startLine}` : ''}
-              </span>
+          <div style={{ padding: '0 12px 12px', borderTop: '1px solid #f0f0f0' }}>
+            {'description' in f && f.description && (
+              <p style={{ fontSize: 13, margin: '8px 0 0', color: '#333' }}>
+                {truncate(String(f.description), 500)}
+              </p>
             )}
-            {f.packageName && (
-              <span>
-                {f.packageName}
-                {'packageVersion' in f && f.packageVersion
-                  ? `@${f.packageVersion}`
-                  : ''}
-              </span>
+
+            {'codeSnippet' in f && f.codeSnippet && (
+              <pre
+                style={{
+                  fontSize: 12,
+                  backgroundColor: '#f5f5f5',
+                  padding: 8,
+                  borderRadius: 4,
+                  overflow: 'auto',
+                  marginTop: 8,
+                  maxHeight: 200,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {truncate(String(f.codeSnippet), 2000)}
+              </pre>
             )}
-            {f.fixedVersion && <span>Fix: {f.fixedVersion}</span>}
+
+            {f.fixedVersion && (
+              <div style={{ fontSize: 13, marginTop: 8, color: '#333' }}>
+                <span style={{ fontWeight: 500 }}>Fixed in: </span>
+                {f.fixedVersion}
+              </div>
+            )}
+
+            {f.aiReview && <AiReviewBlock review={f.aiReview} />}
           </div>
-
-          {'description' in f && f.description && (
-            <p style={{ fontSize: 13, margin: '8px 0 0', color: '#333' }}>
-              {truncate(String(f.description), 500)}
-            </p>
-          )}
-
-          {'codeSnippet' in f && f.codeSnippet && (
-            <pre
-              style={{
-                fontSize: 12,
-                backgroundColor: '#f5f5f5',
-                padding: 8,
-                borderRadius: 4,
-                overflow: 'auto',
-                marginTop: 8,
-                maxHeight: 200,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-            >
-              {truncate(String(f.codeSnippet), 2000)}
-            </pre>
-          )}
-
-          {f.aiReview && <AiReviewBlock review={f.aiReview} />}
-        </div>
+        </details>
       ))}
     </div>
   );

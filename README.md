@@ -331,7 +331,8 @@ frontend/
         ├── RepositoryForm.tsx                     # Controlled input, local validation, async submit with guard
         ├── ScanProgress.tsx                       # Stage labels, clamped progress bar, SSE connection indicator
         ├── ScanCounters.tsx                       # Code/Dependency/Total with defensive safeCount
-        └── FindingsList.tsx                       # Finding|FindingSummary union, truncation, AI review block
+        ├── RiskOverview.tsx                       # Severity summary, top-5 prioritized action cards with remediation
+        └── FindingsList.tsx                       # Collapsible details, severity-sorted, truncation, AI review block
 ```
 
 ## Design Decisions
@@ -391,6 +392,11 @@ frontend/
 | ScanCounters safeCount defense | Displays 0 for NaN, Infinity, or negative values from malformed events |
 | FindingsList `in` operator narrowing | Safely accesses REST-only fields (description, codeSnippet) on Finding\|FindingSummary union |
 | Text truncation in FindingsList | Caps title/description/snippet/AI text to prevent DOM overflow from large findings |
+| Findings collapsed by default | Each finding uses native `<details>/<summary>`; user independently expands/collapses each one |
+| Severity-ordered display | Findings sorted CRITICAL→HIGH→MEDIUM→LOW→INFO→unknown; stable sort preserves original order within same severity; presentation-only, no backend change |
+| RiskOverview with top-5 actions | Dependency findings grouped by package+version to avoid hundreds of duplicate actions; CODE findings shown individually with AI/scanner remediation; severity does not claim exploitability |
+| Dependency action remediation | Shows known fixed version when available; displays distinct versions without pretending to calculate a maximum when multiple exist |
+| CODE action remediation priority | Uses AI suggestedFix first, then scanner description, then generic review guidance |
 | Multi-stage Docker builds | Builder stage compiles; runtime stage has only production deps + CLI tools |
 | `tini` init process | Proper signal forwarding and zombie reaping in the backend container |
 | Non-root `scanner` user | Container runs as unprivileged user after setup |
