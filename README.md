@@ -42,6 +42,8 @@ Frontend: http://localhost:5173
 | `REDIS_HOST` | `localhost` | Redis host for BullMQ and pub/sub |
 | `REDIS_PORT` | `6379` | Redis port |
 | `REDIS_PASSWORD` | — | Optional. Redis authentication password |
+| `PORT` | `3000` | Server port (1–65535, validated at startup) |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` | CORS allowed origin |
 | `OPENAI_API_KEY` | — | Optional. Enables AI review of CODE findings |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model used for structured output review |
 | `SEMGREP_BINARY` | `semgrep` | Path to Semgrep CLI binary |
@@ -258,8 +260,8 @@ Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /s
 backend/
 ├── prisma/schema.prisma                          # Three models (Scan, Finding, AiReview), six enums
 └── src/
-    ├── main.ts                                    # Bootstrap, CORS, ValidationPipe
-    ├── app.module.ts                              # Root module, BullMQ config, all providers
+    ├── main.ts                                    # Bootstrap, CORS (FRONTEND_ORIGIN), ValidationPipe, port validation
+    ├── app.module.ts                              # Root module — single controller, 13 providers, no feature modules
     ├── scans/
     │   ├── scans.controller.ts                    # Thin REST + SSE controller, delegates to ScansService
     │   ├── scans.service.ts                       # create (DB+enqueue), getById (mapped response), subscribe
@@ -346,3 +348,8 @@ frontend/
 | Repository cleanup in `finally` | Cloned source removed on every exit path — success, failure, and retry |
 | Dependency FINDING_READY before AI | Dependency findings published immediately after persistence; CODE findings after AI review |
 | Fingerprint-based saved↔normalized association | Deterministic join avoids index-based assumptions when individual persists are skipped |
+| No feature modules — flat provider list | MVP scope; single controller, 13 providers registered directly in root module |
+| PORT validation throws on invalid | No silent fallback to default — misconfigured port fails fast at startup |
+| CORS restricted to FRONTEND_ORIGIN | Explicit origin allowlist; no wildcard, no credentials |
+| `forbidNonWhitelisted` in ValidationPipe | Rejects requests with unexpected properties — defense against mass assignment |
+| Listen on `0.0.0.0` | Required for Docker container networking; localhost-only would block container access |
