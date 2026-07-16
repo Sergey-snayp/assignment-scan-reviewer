@@ -42,7 +42,23 @@ export default function App() {
     try {
       const result = await createScan(repositoryUrl);
       if (gen !== generationRef.current) return;
+
+      const now = new Date().toISOString();
       setScanId(result.id);
+      setDetail({
+        id: result.id,
+        repositoryUrl,
+        status: 'QUEUED',
+        stage: 'QUEUED',
+        progress: 0,
+        codeFindings: 0,
+        dependencyFindings: 0,
+        totalFindings: 0,
+        createdAt: now,
+        updatedAt: now,
+        errorMessage: null,
+        findings: [],
+      });
 
       try {
         const scanDetail = await getScan(result.id);
@@ -50,20 +66,6 @@ export default function App() {
         setDetail(scanDetail);
       } catch {
         if (gen !== generationRef.current) return;
-        setDetail({
-          id: result.id,
-          repositoryUrl,
-          status: 'QUEUED',
-          stage: 'QUEUED',
-          progress: 0,
-          codeFindings: 0,
-          dependencyFindings: 0,
-          totalFindings: 0,
-          createdAt: '',
-          updatedAt: '',
-          errorMessage: null,
-          findings: [],
-        });
         setWarning('Could not load scan details');
       }
     } catch (err) {
