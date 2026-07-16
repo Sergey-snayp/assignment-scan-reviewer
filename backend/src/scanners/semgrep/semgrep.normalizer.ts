@@ -1,47 +1,59 @@
-import { Injectable } from '@nestjs/common';
-import {
-  NormalizedFinding,
-  FindingSource,
-  FindingType,
-  Severity,
-} from '../../findings/finding.types';
-import { fingerprint } from '../../common/hash.util';
+import { NormalizedFinding, Severity } from '../../findings/finding.types';
 import { SemgrepResult } from './semgrep.types';
 
-@Injectable()
-export class SemgrepNormalizer {
-  normalize(results: SemgrepResult[]): NormalizedFinding[] {
-    return results.map((r) => ({
-      fingerprint: fingerprint(
-        FindingSource.SEMGREP,
-        r.check_id,
-        r.path,
-        r.start.line,
-      ),
-      source: FindingSource.SEMGREP,
-      type: FindingType.CODE,
-      severity: this.mapSeverity(r.extra.severity),
-      title: r.check_id,
-      description: r.extra.message,
-      filePath: r.path,
-      startLine: r.start.line,
-      endLine: r.end.line,
-      snippet: r.extra.lines,
-      ruleId: r.check_id,
-      cveIds: [],
-    }));
-  }
+const CWE_ID_RE = /CWE-\d+/;
 
-  private mapSeverity(severity: string): Severity {
-    switch (severity.toUpperCase()) {
-      case 'ERROR':
-        return Severity.HIGH;
-      case 'WARNING':
-        return Severity.MEDIUM;
-      case 'INFO':
-        return Severity.LOW;
-      default:
-        return Severity.MEDIUM;
+export function normalizeSemgrepResult(result: SemgrepResult): NormalizedFinding {
+  return {
+    source: 'SEMGREP',
+    category: 'CODE',
+    severity: mapSeverity(result.extra.severity),
+    ruleId: result.check_id,
+    title: result.extra.message,
+    description: result.extra.message,
+    cwe: extractCwe(result.extra.metadata),
+    filePath: result.path,
+    startLine: result.start.line,
+    endLine: result.end.line,
+    codeSnippet: result.extra.lines,
+    rawPayload: result as unknown as Record<string, unknown>,
+  };
+}
+
+function mapSeverity(severity: string): Severity {
+  switch (severity.toUpperCase()) {
+    case 'ERROR':
+      return 'HIGH';
+    case 'WARNING':
+      return 'MEDIUM';
+    case 'INFO':
+      return 'LOW';
+    default:
+      return 'MEDIUM';
+  }
+}
+
+function extractCwe(metadata: Record<string, unknown> | undefined): string | undefined {
+  if (!metadata) return undefined;
+
+  const raw = metadata['cwe'] ?? metadata['CWE'];
+  if (!raw) return undefined;
+
+  if (typeof raw === 'string') return parseCweId(raw);
+
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (typeof entry === 'string') {
+        const id = parseCweId(entry);
+        if (id) return id;
+      }
     }
   }
+
+  return undefined;
+}
+
+function parseCweId(value: string): string | undefined {
+  const match = value.match(CWE_ID_RE);
+  return match ? match[0] : undefined;
 }

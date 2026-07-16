@@ -1,23 +1,21 @@
 export interface SemgrepOutput {
   results: SemgrepResult[];
-  errors: SemgrepError[];
+  errors?: SemgrepError[];
 }
 
 export interface SemgrepResult {
   check_id: string;
   path: string;
-  start: { line: number; col: number; offset: number };
-  end: { line: number; col: number; offset: number };
+  start: { line: number };
+  end: { line: number };
   extra: {
     message: string;
     severity: string;
-    metadata: Record<string, unknown>;
-    lines: string;
-    fix?: string;
+    lines?: string;
+    metadata?: Record<string, unknown>;
   };
 }
 
 export interface SemgrepError {
   message: string;
-  level: string;
 }

@@ -1,52 +1,61 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Scanner } from '../scanner.interface';
-import { ScannerResult } from '../scanner.types';
+import { ScannerInput } from '../scanner.types';
+import { NormalizedFinding } from '../../findings/finding.types';
 import { CommandRunnerService } from '../../common/command-runner.service';
-import { SemgrepNormalizer } from './semgrep.normalizer';
+import { normalizeSemgrepResult } from './semgrep.normalizer';
 import { SemgrepOutput } from './semgrep.types';
+
+const SEMGREP_TIMEOUT_MS = 300_000;
 
 @Injectable()
 export class SemgrepScanner implements Scanner {
-  readonly name = 'semgrep';
+  readonly name = 'SEMGREP';
+  private readonly binary: string;
   private readonly logger = new Logger(SemgrepScanner.name);
 
-  constructor(
-    private commandRunner: CommandRunnerService,
-    private normalizer: SemgrepNormalizer,
-  ) {}
+  constructor(private readonly commandRunner: CommandRunnerService) {
+    this.binary = process.env.SEMGREP_BINARY || 'semgrep';
+  }
 
-  async scan(repoPath: string): Promise<ScannerResult> {
+  async scan(input: ScannerInput): Promise<NormalizedFinding[]> {
+    const result = await this.commandRunner.run({
+      command: this.binary,
+      args: [
+        'scan',
+        '--config=p/security-audit',
+        '--json',
+        '--metrics=off',
+        '--error',
+        input.repositoryPath,
+      ],
+      timeoutMs: SEMGREP_TIMEOUT_MS,
+    });
+
+    if (result.timedOut) {
+      throw new Error('Semgrep scan timed out');
+    }
+
+    if (result.exitCode !== 0 && result.exitCode !== 1) {
+      throw new Error(`Semgrep scan failed (exit code ${result.exitCode})`);
+    }
+
+    const output = this.parseOutput(result.stdout);
+    return output.results.map(normalizeSemgrepResult);
+  }
+
+  private parseOutput(stdout: string): SemgrepOutput {
+    let parsed: unknown;
     try {
-      const { stdout } = await this.commandRunner.run(
-        'semgrep',
-        ['scan', '--json', '--config', 'auto', repoPath],
-        { timeout: 300_000 },
-      );
-      return this.parseOutput(stdout);
-    } catch (error: unknown) {
-      return this.handleError(error);
+      parsed = JSON.parse(stdout);
+    } catch {
+      throw new Error('Semgrep returned invalid JSON output');
     }
-  }
 
-  private parseOutput(stdout: string): ScannerResult {
-    const output: SemgrepOutput = JSON.parse(stdout);
-    return {
-      scanner: this.name,
-      findings: this.normalizer.normalize(output.results),
-      errors: output.errors.map((e) => e.message),
-    };
-  }
-
-  private handleError(error: unknown): ScannerResult {
-    const err = error as { stdout?: string; message?: string };
-    if (err.stdout) {
-      try {
-        return this.parseOutput(err.stdout);
-      } catch {
-        // stdout wasn't valid JSON
-      }
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as SemgrepOutput).results)) {
+      throw new Error('Semgrep output is missing the results array');
     }
-    this.logger.warn(`Semgrep scan failed: ${err.message}`);
-    return { scanner: this.name, findings: [], errors: [err.message ?? 'Unknown semgrep error'] };
+
+    return parsed as SemgrepOutput;
   }
 }
