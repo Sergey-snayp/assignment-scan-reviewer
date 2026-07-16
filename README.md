@@ -205,7 +205,7 @@ Only CODE findings go through AI review. The OpenAI call uses structured output 
 
 The prompt includes: title, description, severity, rule ID, CWE, file path, code snippet, enclosing function context (via ts-morph), imports, and calls in scope.
 
-The system prompt declares all repository content as untrusted data and forbids following instructions found in source code. OpenAI client is configured with `maxRetries: 0`, `timeout: 60s`, `logLevel: 'error'`, `temperature: 0.2`.
+The system prompt declares all repository content as untrusted data and forbids following instructions found in source code. OpenAI client is configured with `maxRetries: 0`, `timeout: 60s`, `temperature: 0.2`.
 
 AI failures return `null` — the finding is saved without an AI review.
 

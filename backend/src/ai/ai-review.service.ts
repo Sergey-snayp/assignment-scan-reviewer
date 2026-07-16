@@ -51,7 +51,6 @@ export class AiReviewService {
         apiKey,
         timeout: REQUEST_TIMEOUT_MS,
         maxRetries: 0,
-        logLevel: 'error',
       });
       this.model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
     } else {
