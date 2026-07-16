@@ -304,7 +304,9 @@ export default function App() {
 
           {filter !== 'ALL' && (
             <div style={{ fontSize: 13, color: '#666', marginBottom: 8 }}>
-              Showing: {filteredFindings.length} finding{filteredFindings.length !== 1 ? 's' : ''}
+              Showing: {filteredFindings.length}{' '}
+              {filter === 'CODE' ? 'application' : 'dependency'}{' '}
+              vulnerabilit{filteredFindings.length !== 1 ? 'ies' : 'y'}
             </div>
           )}
 

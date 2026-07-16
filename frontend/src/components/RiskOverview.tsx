@@ -47,10 +47,40 @@ interface DepGroup {
   fixedVersions: string[];
 }
 
+const CWE_NAMES: Record<string, string> = {
+  'CWE-22': 'Path Traversal',
+  'CWE-78': 'OS Command Injection',
+  'CWE-79': 'Cross-Site Scripting (XSS)',
+  'CWE-89': 'SQL Injection',
+  'CWE-94': 'Code Injection',
+  'CWE-287': 'Improper Authentication',
+  'CWE-306': 'Missing Authentication',
+  'CWE-327': 'Broken or Risky Cryptography',
+  'CWE-352': 'Cross-Site Request Forgery (CSRF)',
+  'CWE-502': 'Unsafe Deserialization',
+  'CWE-611': 'XML External Entity (XXE)',
+  'CWE-798': 'Hard-Coded Credentials',
+  'CWE-918': 'Server-Side Request Forgery (SSRF)',
+};
+
+function getVulnerabilityType(finding: Finding | FindingSummary): string {
+  const cwe = finding.cwe;
+  if (cwe) {
+    const mapped = CWE_NAMES[cwe];
+    if (mapped) return mapped;
+    return cwe;
+  }
+  if (finding.title) return truncate(finding.title, 60);
+  return 'Application security issue';
+}
+
 interface ActionCard {
   kind: 'CODE' | 'DEPENDENCY';
+  kindLabel: string;
   severity: string;
   title: string;
+  vulnType: string;
+  cwe: string | null;
   action: string;
   location: string;
   count: number;
@@ -141,8 +171,11 @@ function buildActions(
 
     const card: ActionCard = {
       kind: 'CODE',
+      kindLabel: 'Application',
       severity: f.severity,
       title: f.title,
+      vulnType: getVulnerabilityType(f),
+      cwe: f.cwe ?? null,
       action: buildCodeAction(f),
       location: loc,
       count: 1,
@@ -165,10 +198,13 @@ function buildActions(
 
     candidates.push({
       kind: 'DEPENDENCY',
+      kindLabel: 'Dependency',
       severity: group.highestSeverity,
       title: cveText
         ? `${group.packageName}@${group.packageVersion}: ${cveText}`
         : `${group.packageName}@${group.packageVersion}`,
+      vulnType: 'Dependency vulnerability',
+      cwe: null,
       action: buildDepAction(group),
       location: `${group.packageName}@${group.packageVersion}`,
       count: group.count,
@@ -284,7 +320,7 @@ export function RiskOverview({ findings }: RiskOverviewProps) {
                         color: '#333',
                       }}
                     >
-                      {card.kind}
+                      {card.kindLabel}
                     </span>
                     {card.count > 1 && (
                       <span style={{ fontSize: 12, color: '#666' }}>
@@ -292,6 +328,17 @@ export function RiskOverview({ findings }: RiskOverviewProps) {
                       </span>
                     )}
                   </div>
+
+                  {card.kind === 'CODE' && (
+                    <div style={{ fontSize: 13, fontWeight: 500, marginTop: 4, color: '#555' }}>
+                      {card.vulnType}
+                      {card.cwe && (
+                        <span style={{ fontWeight: 400, color: '#888', marginLeft: 8 }}>
+                          {card.cwe}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div style={{ fontSize: 14, fontWeight: 500, marginTop: 4 }}>
                     {truncate(card.title, 200)}

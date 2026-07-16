@@ -45,7 +45,7 @@ export function ScanCounters({
 }: ScanCountersProps) {
   const filters: { filter: FindingFilter; label: string; count: number }[] = [
     { filter: 'ALL', label: 'Total', count: totalFindings },
-    { filter: 'CODE', label: 'Code', count: codeFindings },
+    { filter: 'CODE', label: 'Application', count: codeFindings },
     { filter: 'DEPENDENCY', label: 'Dependency', count: dependencyFindings },
   ];
 

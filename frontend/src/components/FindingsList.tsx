@@ -31,9 +31,36 @@ const VERDICT_LABELS: Record<string, string> = {
 
 const EMPTY_MESSAGES: Record<FindingFilter, string> = {
   ALL: 'No findings',
-  CODE: 'No code findings',
-  DEPENDENCY: 'No dependency findings',
+  CODE: 'No application vulnerabilities',
+  DEPENDENCY: 'No dependency vulnerabilities',
 };
+
+const CWE_NAMES: Record<string, string> = {
+  'CWE-22': 'Path Traversal',
+  'CWE-78': 'OS Command Injection',
+  'CWE-79': 'Cross-Site Scripting (XSS)',
+  'CWE-89': 'SQL Injection',
+  'CWE-94': 'Code Injection',
+  'CWE-287': 'Improper Authentication',
+  'CWE-306': 'Missing Authentication',
+  'CWE-327': 'Broken or Risky Cryptography',
+  'CWE-352': 'Cross-Site Request Forgery (CSRF)',
+  'CWE-502': 'Unsafe Deserialization',
+  'CWE-611': 'XML External Entity (XXE)',
+  'CWE-798': 'Hard-Coded Credentials',
+  'CWE-918': 'Server-Side Request Forgery (SSRF)',
+};
+
+function getVulnerabilityType(finding: Finding | FindingSummary): string {
+  const cwe = finding.cwe;
+  if (cwe) {
+    const mapped = CWE_NAMES[cwe];
+    if (mapped) return mapped;
+    return cwe;
+  }
+  if (finding.title) return truncate(finding.title, 60);
+  return 'Application security issue';
+}
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -175,7 +202,11 @@ function FindingItem({ finding: f }: { finding: Finding | FindingSummary }) {
         </div>
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           <Badge>{f.source}</Badge>
-          <Badge>{f.category}</Badge>
+          <Badge>
+            {f.category === 'CODE'
+              ? getVulnerabilityType(f)
+              : 'Dependency'}
+          </Badge>
         </div>
       </summary>
 

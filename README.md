@@ -330,7 +330,7 @@ frontend/
     └── components/
         ├── RepositoryForm.tsx                     # Controlled input, local validation, async submit with guard
         ├── ScanProgress.tsx                       # Stage labels, clamped progress bar, SSE connection indicator
-        ├── ScanCounters.tsx                       # Clickable filter buttons (All/Code/Dependency) with aria-pressed
+        ├── ScanCounters.tsx                       # Clickable filter buttons (All/Application/Dependency) with aria-pressed
         ├── RiskOverview.tsx                       # Severity summary, top-5 prioritized action cards with remediation
         └── FindingsList.tsx                       # Two-level collapsible navigation: severity groups → individual findings
 ```
@@ -394,8 +394,10 @@ frontend/
 | Text truncation in FindingsList | Caps title/description/snippet/AI text to prevent DOM overflow from large findings |
 | Findings collapsed by default | Each finding uses native `<details>/<summary>`; user independently expands/collapses each one |
 | Two-level collapsible navigation | Findings grouped by severity into collapsible `<details>` sections, each containing individually collapsible findings; both levels collapsed by default |
-| Clickable finding filters | ScanCounters doubles as filter buttons (ALL/CODE/DEPENDENCY) with `aria-pressed`; filter state resets on new scan; RiskOverview and FindingsList receive filtered findings |
-| Filter-aware empty states | Empty message changes per active filter: "No code findings", "No dependency findings", "No findings" |
+| Clickable finding filters | ScanCounters doubles as filter buttons (All/Application/Dependency) with `aria-pressed`; filter state resets on new scan; RiskOverview and FindingsList receive filtered findings |
+| Filter-aware empty states | Empty message changes per active filter: "No application vulnerabilities", "No dependency vulnerabilities", "No findings" |
+| User-facing category naming | Internal scanner categories (`CODE`/`DEPENDENCY`) are translated into user-friendly UI names: `CODE` → "Application", `DEPENDENCY` → "Dependency". Raw internal values never appear in the visible UI |
+| CWE-based vulnerability types | Application findings display a human-readable vulnerability type derived from CWE mapping (e.g. CWE-79 → "Cross-Site Scripting (XSS)"), with fallback chain: mapped CWE name → raw CWE ID → finding title → generic label |
 | Severity-ordered display | Findings sorted CRITICAL→HIGH→MEDIUM→LOW→INFO→UNKNOWN; only non-empty groups rendered; presentation-only, no backend change |
 | RiskOverview with top-5 actions | Dependency findings grouped by package+version to avoid hundreds of duplicate actions; CODE findings shown individually with AI/scanner remediation; severity does not claim exploitability |
 | Dependency action remediation | Shows known fixed version when available; displays distinct versions without pretending to calculate a maximum when multiple exist |
