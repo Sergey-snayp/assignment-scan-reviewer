@@ -1,6 +1,6 @@
 # Security Scanner
 
-AI-assisted repository security scanner. Scans public Git repositories using Semgrep and OSV-Scanner, deduplicates findings, collects code context with ts-morph, and reviews code findings via OpenAI structured output.
+AI-assisted repository security scanner. Scans public GitHub repositories using Semgrep and OSV-Scanner, deduplicates findings across scanners, collects code context with ts-morph, and provides advisory AI review via OpenAI structured output.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ AI-assisted repository security scanner. Scans public Git repositories using Sem
 - Docker & Docker Compose
 - Semgrep CLI (`pip install semgrep`)
 - OSV-Scanner CLI (`go install github.com/google/osv-scanner/cmd/osv-scanner@latest`)
-- OpenAI API key
+- OpenAI API key (optional — scan works without it, AI review is skipped)
 
 ## Setup
 
@@ -41,8 +41,10 @@ Frontend: http://localhost:5173
 | `DATABASE_URL` | `postgresql://scanner:scanner@localhost:5432/scanner` | PostgreSQL connection string |
 | `REDIS_HOST` | `localhost` | Redis host for BullMQ and pub/sub |
 | `REDIS_PORT` | `6379` | Redis port |
-| `OPENAI_API_KEY` | — | Required for AI review of code findings |
+| `OPENAI_API_KEY` | — | Optional. Enables AI review of CODE findings |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model used for structured output review |
+| `SEMGREP_BINARY` | `semgrep` | Path to Semgrep CLI binary |
+| `OSV_SCANNER_BINARY` | `osv-scanner` | Path to OSV-Scanner CLI binary |
 
 ## Technology Stack
 
@@ -53,9 +55,9 @@ Frontend: http://localhost:5173
 | Database | PostgreSQL via Prisma ORM |
 | Queue | BullMQ (Redis-backed) |
 | Real-time | Server-Sent Events via Redis Pub/Sub |
-| SAST scanner | Semgrep CLI (`semgrep scan --json --config auto`) |
-| SCA scanner | OSV-Scanner CLI (`osv-scanner --json -r`) |
-| Code context | ts-morph — extracts enclosing function/class for TS/JS findings |
+| SAST scanner | Semgrep CLI (`semgrep scan --config=p/security-audit --json --metrics=off --error`) |
+| SCA scanner | OSV-Scanner CLI (`osv-scanner scan source -r --format json`) |
+| Code context | ts-morph — extracts enclosing function, imports, calls for TS/JS findings |
 | AI review | OpenAI structured output with Zod schema validation |
 | Frontend | React 18 + Vite |
 
@@ -68,12 +70,13 @@ Frontend: http://localhost:5173
    a. CLONING  — git clone --depth 1 into temp dir
    b. SCANNING — Semgrep + OSV-Scanner run in parallel
    c. Normalize — scanner-specific output → NormalizedFinding[]
-   d. Deduplicate — by SHA-256 fingerprint
-   e. ANALYZING — for each CODE finding:
-      - ts-morph collects context (snippet ±10 lines, enclosing function)
-      - OpenAI reviews with structured output (explanation, suggestion, severity, confidence)
-      - AI failures are caught — they never fail the scan
-   f. Save all findings to PostgreSQL
+   d. Deduplicate — SHA-256 fingerprint, cross-scanner dedup by canonical identifiers
+   e. Save findings to PostgreSQL (upsert by scanId + fingerprint)
+   f. ANALYZING — for each CODE finding:
+      - ts-morph collects context (enclosing function, imports, calls)
+      - OpenAI reviews with structured output (verdict, confidence, explanation, suggestedFix)
+      - AI review is advisory — never claims conclusive confirmation
+      - AI failures are caught per-finding — they never fail the scan
    g. COMPLETED
 4. Each step publishes ScanEvent via Redis Pub/Sub
 5. GET /scans/:id/events (SSE) streams events to the frontend
@@ -84,9 +87,9 @@ Frontend: http://localhost:5173
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/scans` | Create a scan. Body: `{ "repositoryUrl": "https://..." }`. Returns `Scan` object. |
+| `POST` | `/scans` | Create a scan. Body: `{ "repositoryUrl": "https://github.com/owner/repo" }`. Returns `Scan` object. |
 | `GET` | `/scans/:id` | Get scan status. |
-| `GET` | `/scans/:id/findings` | Get all findings for a completed scan. Ordered by severity then creation time. |
+| `GET` | `/scans/:id/findings` | Get all findings with AI reviews. Ordered by creation time. |
 | `GET` | `/scans/:id/events` | SSE stream. Each message is a `ScanEvent` JSON. Connection closes on COMPLETED/FAILED. |
 
 ## Data Model
@@ -96,9 +99,11 @@ Frontend: http://localhost:5173
 | Field | Type | Description |
 |---|---|---|
 | `id` | UUID | Primary key |
-| `repositoryUrl` | String | The scanned repository URL |
-| `status` | String | `PENDING` → `CLONING` → `SCANNING` → `ANALYZING` → `COMPLETED` / `FAILED` |
-| `error` | String? | Error message if status is FAILED |
+| `repositoryUrl` | String | The scanned repository URL (GitHub only) |
+| `commitSha` | String? | Commit SHA of the cloned repository |
+| `status` | Enum | `PENDING` → `CLONING` → `SCANNING` → `ANALYZING` → `COMPLETED` / `FAILED` |
+| `stage` | Enum? | Current pipeline stage |
+| `error` | String? | Safe error message if status is FAILED |
 | `createdAt` | DateTime | |
 | `updatedAt` | DateTime | |
 | `completedAt` | DateTime? | Set when status becomes COMPLETED |
@@ -111,33 +116,48 @@ Frontend: http://localhost:5173
 | `scanId` | UUID | FK → Scan |
 | `fingerprint` | String | SHA-256 hash for deduplication. Unique per scan. |
 | `source` | `SEMGREP` / `OSV` | Which scanner produced this finding |
-| `type` | `CODE` / `DEPENDENCY` | Semgrep → CODE, OSV → DEPENDENCY |
+| `category` | `CODE` / `DEPENDENCY` | Semgrep → CODE, OSV → DEPENDENCY |
 | `severity` | `CRITICAL` / `HIGH` / `MEDIUM` / `LOW` / `INFO` | |
-| `title` | String | Rule ID (Semgrep) or "GHSA-xxx: summary" (OSV) |
+| `title` | String | Human-readable title |
 | `description` | String | Human-readable description |
-| `filePath` | String? | File where the issue was found |
+| `ruleId` | String? | Scanner rule identifier |
+| `cwe` | String? | CWE identifier |
+| `cve` | String? | CVE identifier |
+| `filePath` | String? | Relative file path where the issue was found |
 | `startLine` / `endLine` | Int? | Line range (CODE findings) |
-| `snippet` | String? | Matched code (Semgrep `extra.lines`) |
-| `ruleId` | String? | Semgrep check_id |
+| `codeSnippet` | String? | Matched code snippet |
 | `packageName` / `packageVersion` | String? | Vulnerable package (DEPENDENCY findings) |
 | `fixedVersion` | String? | Version that fixes the vulnerability |
-| `cveIds` | String[] | CVE identifiers from OSV aliases |
-| `aiExplanation` | String? | AI-generated explanation |
-| `aiSuggestion` | String? | AI-generated fix suggestion |
-| `aiSeverity` | String? | AI-adjusted severity |
-| `aiConfidence` | Float? | AI confidence 0.0–1.0 |
-| `contextSnippet` | String? | Code context window (±10 lines) |
+| `rawPayload` | JSON | Original scanner output for this finding |
 
 Unique constraint: `(scanId, fingerprint)` — prevents duplicate findings per scan.
 
+### AiReview
+
+One-to-one relation with Finding. Stored separately so AI enrichment is independent.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | UUID | Primary key |
+| `findingId` | UUID | FK → Finding (unique, 1:1) |
+| `verdict` | Enum | `LIKELY_TRUE_POSITIVE` / `LIKELY_FALSE_POSITIVE` / `NEEDS_REVIEW` |
+| `confidence` | Float | Confidence in the assessment (0.0–1.0) |
+| `explanation` | String | Why this verdict was chosen |
+| `suggestedFix` | String? | Practical fix suggestion |
+| `createdAt` | DateTime | |
+
+AI verdicts are advisory — the system never claims a vulnerability is conclusively confirmed.
+
 ## Fingerprint Calculation
 
-Deterministic SHA-256 hash with null-byte separator between parts:
+SHA-256 hash using type-prefixed, length-prefixed encoding for unambiguous part separation. Scanner source is excluded to enable cross-scanner deduplication when canonical identifiers and locations match.
 
-| Finding type | Hash input |
+| Finding category | Hash parts |
 |---|---|
-| CODE (Semgrep) | `SEMGREP` + `check_id` + `path` + `start.line` |
-| DEPENDENCY (OSV) | `OSV` + `package.name` + `package.version` + `vulnerability.id` |
+| CODE | `CODE` + identifier (CWE > ruleId > `UNKNOWN`) + filePath + startLine + normalizedSnippet |
+| DEPENDENCY | `DEPENDENCY` + identifier (CVE > ruleId > `UNKNOWN`) + packageName + packageVersion |
+
+Fallback fingerprint using `title + description` when all canonical identifying fields are missing, preventing over-deduplication of unrelated malformed findings.
 
 Implementation: `backend/src/common/hash.util.ts`
 
@@ -151,7 +171,7 @@ Implementation: `backend/src/common/hash.util.ts`
 | `WARNING` | `MEDIUM` |
 | `INFO` | `LOW` |
 
-**OSV** (from CVSS v3 score):
+**OSV** — uses `database_specific.severity` string first (handles `MODERATE` → `MEDIUM`), then falls back to numeric CVSS score:
 
 | CVSS score | Mapped severity |
 |---|---|
@@ -159,35 +179,41 @@ Implementation: `backend/src/common/hash.util.ts`
 | 7.0–8.9 | `HIGH` |
 | 4.0–6.9 | `MEDIUM` |
 | 0.1–3.9 | `LOW` |
-| 0 or missing | `MEDIUM` (fallback) |
+| missing | `MEDIUM` (fallback) |
 
 ## AI Review
 
-Only CODE findings go through AI review. The OpenAI call uses structured output with a Zod schema (`backend/src/ai/ai-review.schema.ts`):
+Only CODE findings go through AI review. The OpenAI call uses structured output with a Zod schema:
 
 ```typescript
 {
-  explanation: string,       // What the vulnerability is and its impact
-  suggestion: string,        // Concrete fix
-  adjustedSeverity: enum,    // AI may up/downgrade severity
-  confidence: number,        // 0.0–1.0
-  isFalsePositive: boolean   // Whether this is likely noise
+  verdict: 'LIKELY_TRUE_POSITIVE' | 'LIKELY_FALSE_POSITIVE' | 'NEEDS_REVIEW',
+  confidence: number,    // 0.0–1.0
+  explanation: string,   // Why this verdict was chosen
+  suggestedFix?: string  // Practical fix suggestion
 }
 ```
 
-The prompt includes: rule ID, severity, description, file path, code snippet (±10 lines), and the enclosing function text (if TS/JS, via ts-morph).
+The prompt includes: title, description, severity, rule ID, CWE, file path, code snippet, enclosing function context (via ts-morph), imports, and calls in scope.
 
-AI failures are caught per-finding. If the API call fails, the finding is saved without AI fields.
+The system prompt declares all repository content as untrusted data and forbids following instructions found in source code. OpenAI client is configured with `maxRetries: 0`, `timeout: 60s`, `logLevel: 'error'`, `temperature: 0.2`.
+
+AI failures return `null` — the finding is saved without an AI review.
 
 ## Context Collection (ts-morph)
 
-`TypescriptContextCollectorService` runs only for CODE findings:
+`TypeScriptContextCollector` runs only for CODE findings in `.ts`, `.tsx`, `.js`, `.jsx` files:
 
-1. Resolves the file path with traversal protection (`safeJoin`).
-2. Extracts ±10 lines around the finding as the `snippet`.
-3. For `.ts`, `.tsx`, `.js`, `.jsx` files — uses ts-morph to find the enclosing function/method/arrow function and class name at the finding's start line.
-4. Returns `CodeContext { snippet, enclosingFunction?, enclosingClassName? }`.
-5. ts-morph failures fall back to raw snippet only.
+1. Validates and normalizes the file path (rejects traversal, absolute, UNC paths).
+2. Platform-safe repository boundary check via `path.relative()`.
+3. Adds source files using glob patterns with exclusions at the glob level (`!node_modules/**`, `!dist/**`, etc.).
+4. Finds the node at the finding's line, walks up to the enclosing function-like container (function, method, arrow function, constructor).
+5. Extracts `symbolName` (including from variable/property assignments for arrow functions).
+6. Collects imports (max 20) and deduplicated calls (max 30).
+7. Falls back to ±20 lines when no container is found.
+8. All output capped at 8000 chars. Errors return empty context.
+
+Returns `CodeContext { symbolName?, code, imports[], calls[] }`. Imports and calls provide local structural context but do not prove full reachability or replace call-graph/data-flow analysis.
 
 ## SSE Events
 
@@ -196,96 +222,100 @@ Each event is a JSON `ScanEvent`:
 ```typescript
 {
   scanId: string,
-  status: "PENDING" | "CLONING" | "SCANNING" | "ANALYZING" | "COMPLETED" | "FAILED",
-  step?: "CLONE" | "SEMGREP" | "OSV" | "DEDUP" | "CONTEXT" | "AI_REVIEW" | "SAVE",
+  status: 'PENDING' | 'CLONING' | 'SCANNING' | 'ANALYZING' | 'COMPLETED' | 'FAILED',
+  step?: string,
   progress?: { totalFindings?: number, analyzedFindings?: number },
   error?: string,
   timestamp: string
 }
 ```
 
-Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /scans/:id/events`. The frontend's `useScanEvents` hook connects to EventSource and closes on COMPLETED/FAILED.
+Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /scans/:id/events`.
 
 ## Security Considerations
 
-- **No shell injection**: `CommandRunnerService` uses `execFile` (not `exec`), so arguments are never interpolated into a shell command.
-- **Path traversal**: `safeJoin()` resolves and checks that the result stays within the base directory.
-- **URL validation**: `CreateScanDto` uses `class-validator` `@IsUrl` with protocol whitelist (`http`, `https`). `RepositoryClonerService` re-validates the protocol before cloning.
-- **Untrusted content**: Repository files are read by ts-morph and Semgrep but never executed. Clone uses `--depth 1 --single-branch`.
-- **No auth**: intentional for MVP scope.
+- **No shell injection**: `CommandRunnerService` uses `spawn` with `shell: false`, arguments are never interpolated into a shell command. Output capped at 50 MB.
+- **Path traversal**: `normalizeRelativePath()` uses POSIX normalization, rejects absolute paths, UNC paths, Windows drive letters, and `..` traversal. Repository boundary enforced via `path.relative()` + `path.sep` check.
+- **URL validation**: Strict regex allows only `https://github.com/owner/repo` format. Rejects credentials, query parameters, fragments, non-GitHub hosts.
+- **Untrusted content**: Repository files are treated as untrusted input throughout. AI system prompt forbids following instructions from source code.
+- **Safe error messages**: Error messages never expose stderr, stdout, file system paths, credentials, source code, environment variables, or caught error contents.
+- **OSV config isolation**: OSV-Scanner runs with a temporary empty config file to override any repo-local configuration.
+- **Process safety**: Non-zero exit codes resolve (not reject). SIGKILL on timeout. Spawn failures (ENOENT/EACCES) are the only rejections.
+- **No auth**: Intentional for MVP scope.
 
 ## Project Structure
 
 ```
 backend/
-├── prisma/schema.prisma                          # Data model
+├── prisma/schema.prisma                          # Three models (Scan, Finding, AiReview), six enums
 └── src/
     ├── main.ts                                    # Bootstrap, CORS, ValidationPipe
     ├── app.module.ts                              # Root module, BullMQ config, all providers
     ├── scans/
-    │   ├── scans.controller.ts                    # REST + SSE endpoints (no business logic)
+    │   ├── scans.controller.ts                    # REST + SSE endpoints
     │   ├── scans.service.ts                       # Scan CRUD, enqueues BullMQ jobs
     │   ├── scan.processor.ts                      # BullMQ WorkerHost — orchestrates the pipeline
-    │   ├── scan.queue.ts                          # Queue name constant
-    │   ├── scan-events.service.ts                 # Redis Pub/Sub publish + Observable subscribe
-    │   ├── scan.types.ts                          # ScanStatus, ScanStep, ScanEvent, ScanProgress
-    │   └── dto/create-scan.dto.ts                 # Validated input DTO
+    │   └── scan-events.service.ts                 # Redis Pub/Sub publish + Observable subscribe
     ├── repository/
-    │   └── repository-cloner.service.ts           # git clone --depth 1 + cleanup
+    │   └── repository-cloner.service.ts           # git clone --depth 1, strict GitHub URL validation
     ├── scanners/
-    │   ├── scanner.interface.ts                   # Scanner contract (name + scan method)
-    │   ├── scanner.types.ts                       # ScannerResult { findings, errors }
+    │   ├── scanner.interface.ts                   # Scanner contract: scan(input) → NormalizedFinding[]
+    │   ├── scanner.types.ts                       # ScannerInput { repositoryPath }
     │   ├── semgrep/
-    │   │   ├── semgrep.scanner.ts                 # Runs semgrep CLI, delegates to normalizer
-    │   │   ├── semgrep.normalizer.ts              # SemgrepResult[] → NormalizedFinding[]
+    │   │   ├── semgrep.scanner.ts                 # Runs Semgrep CLI with p/security-audit config
+    │   │   ├── semgrep.normalizer.ts              # SemgrepResult → NormalizedFinding (plain function)
     │   │   └── semgrep.types.ts                   # SemgrepOutput, SemgrepResult, SemgrepError
     │   └── osv/
-    │       ├── osv.scanner.ts                     # Runs osv-scanner CLI, delegates to normalizer
-    │       ├── osv.normalizer.ts                  # OsvResult[] → NormalizedFinding[]
+    │       ├── osv.scanner.ts                     # Runs OSV-Scanner CLI with temp config isolation
+    │       ├── osv.normalizer.ts                  # OsvResult → NormalizedFinding[] (plain function)
     │       └── osv.types.ts                       # OsvOutput, OsvResult, OsvPackage, OsvVulnerability
     ├── findings/
-    │   ├── findings.service.ts                    # Bulk save + query by scanId
-    │   ├── finding.types.ts                       # NormalizedFinding, EnrichedFinding, enums
-    │   └── deduplication.service.ts               # Dedup by fingerprint (Map-based)
+    │   ├── findings.service.ts                    # saveFindings (upsert), getByScanId, upsertAiReview
+    │   ├── finding.types.ts                       # NormalizedFinding, string union types
+    │   └── deduplication.service.ts               # Cross-scanner dedup by SHA-256 fingerprint
     ├── context/
-    │   ├── context.types.ts                       # CodeContext { snippet, enclosingFunction?, ... }
-    │   └── typescript-context-collector.service.ts # ts-morph context extraction
+    │   ├── context.types.ts                       # CodeContext { symbolName?, code, imports[], calls[] }
+    │   └── typescript-context-collector.service.ts # ts-morph context extraction with glob exclusions
     ├── ai/
-    │   ├── ai-review.service.ts                   # OpenAI structured output call
-    │   ├── ai-review.schema.ts                    # Zod schema for response validation
-    │   └── ai.types.ts                            # AiReviewResult interface
+    │   ├── ai-review.service.ts                   # OpenAI structured output, advisory verdicts
+    │   ├── ai-review.schema.ts                    # Zod strict schema for response validation
+    │   └── ai.types.ts                            # AiVerdict, AiReview interface
     ├── database/
     │   └── prisma.service.ts                      # PrismaClient lifecycle (connect/disconnect)
     └── common/
-        ├── command-runner.service.ts               # execFile wrapper with timeout
-        ├── hash.util.ts                           # fingerprint() — SHA-256 with separator
-        └── path.util.ts                           # safeJoin(), toRelativePath()
+        ├── command-runner.service.ts               # spawn wrapper, shell:false, 50MB output cap
+        ├── hash.util.ts                           # sha256Parts — type-prefixed encoding
+        └── path.util.ts                           # normalizeRelativePath, normalizeCodeSnippet
 
 frontend/
 └── src/
-    ├── main.tsx                                   # ReactDOM entry
-    ├── App.tsx                                    # Root component — form, progress, findings
-    ├── api/scans.api.ts                           # fetch-based API client (createScan, getFindings, sseUrl)
-    ├── hooks/use-scan-events.ts                   # EventSource hook → { status, step, progress, error }
-    ├── types/scan.types.ts                        # Frontend type definitions (mirrors backend)
+    ├── main.tsx
+    ├── App.tsx
+    ├── api/scans.api.ts                           # fetch-based API client
+    ├── hooks/use-scan-events.ts                   # EventSource hook
+    ├── types/scan.types.ts                        # Frontend types with nested aiReview
     └── components/
-        ├── RepositoryForm.tsx                     # URL input + submit button
-        ├── ScanProgress.tsx                       # Status label + step + error display
-        ├── ScanCounters.tsx                       # Total / critical / high / medium / low counters
-        └── FindingsList.tsx                       # Finding cards with AI assessment sections
+        ├── RepositoryForm.tsx
+        ├── ScanProgress.tsx
+        ├── ScanCounters.tsx
+        └── FindingsList.tsx
 ```
 
 ## Design Decisions
 
 | Decision | Rationale |
 |---|---|
-| `execFile` over `exec` | Prevents shell injection when running CLI tools with user-influenced paths |
+| `spawn` with `shell: false` | Prevents shell injection when running CLI tools with user-influenced paths |
 | `--depth 1 --single-branch` | Minimizes clone time and disk for security scanning |
-| Fingerprint-based dedup | Same rule + same file + same line = same finding across scanners |
+| Fingerprint excludes scanner source | Enables cross-scanner dedup when canonical identifiers (CWE/CVE) and locations match |
+| Separate AiReview model (1:1) | Independent AI enrichment, cleaner failure handling, avoids nullable AI fields on Finding |
+| String unions over TS enums | Align with Prisma enum values without runtime overhead |
+| Upsert per finding (not createMany) | Returns IDs for subsequent AI review association |
 | Sequential AI review per finding | Avoids OpenAI rate limits; progress events show incremental count |
 | Parallel Semgrep + OSV | Independent tools — no reason to serialize; cuts scan time |
-| Redis Pub/Sub for SSE (not BullMQ events) | Simpler than wiring BullMQ progress events to HTTP; decoupled from queue |
-| Normalizer as separate class from Scanner | Scanner handles CLI execution + error recovery; Normalizer handles data mapping |
-| `EnrichedFinding extends NormalizedFinding` | Single type flows through save — AI fields are optional |
-| AI failure = swallowed error | Spec requirement: AI unavailability must not degrade the scan |
-| `skipDuplicates: true` on `createMany` | Prisma-level safety net for the `(scanId, fingerprint)` unique constraint |
+| Normalizer as plain function | Stateless data mapping, easily testable without DI |
+| AI failure = null return | AI unavailability must not degrade the scan |
+| Advisory verdicts only | AI review must not claim conclusive confirmation |
+| `maxRetries: 0` on OpenAI client | Prevents SDK retry loop; scan-level retry is sufficient |
+| Glob-level exclusions in ts-morph | Avoids loading node_modules/dist into the project at file-add time |
+| Fallback fingerprint with title+description | Prevents over-dedup of unrelated malformed findings with all canonical fields missing |
