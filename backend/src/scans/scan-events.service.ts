@@ -143,6 +143,9 @@ export class ScanEventsService implements OnModuleDestroy {
         if (!this.isNonNegativeInt(event.codeFindings) || !this.isNonNegativeInt(event.dependencyFindings)) {
           throw new Error('Invalid scan event');
         }
+        if (event.dependencyStatus !== 'OK' && event.dependencyStatus !== 'NO_SOURCES') {
+          throw new Error('Invalid scan event');
+        }
         break;
 
       case 'DEDUPLICATION_COMPLETED':

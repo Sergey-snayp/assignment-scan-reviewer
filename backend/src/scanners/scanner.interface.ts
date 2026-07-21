@@ -1,7 +1,6 @@
-import { NormalizedFinding } from '../findings/finding.types';
-import { ScannerInput } from './scanner.types';
+import { ScannerInput, ScanOutcome } from './scanner.types';
 
 export interface Scanner {
   readonly name: string;
-  scan(input: ScannerInput): Promise<NormalizedFinding[]>;
+  scan(input: ScannerInput): Promise<ScanOutcome>;
 }

@@ -3,7 +3,7 @@ import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Scanner } from '../scanner.interface';
-import { ScannerInput } from '../scanner.types';
+import { ScannerInput, ScanOutcome } from '../scanner.types';
 import { NormalizedFinding } from '../../findings/finding.types';
 import { CommandRunnerService } from '../../common/command-runner.service';
 import { normalizeOsvResult } from './osv.normalizer';
@@ -21,7 +21,7 @@ export class OsvScanner implements Scanner {
     this.binary = process.env.OSV_SCANNER_BINARY || 'osv-scanner';
   }
 
-  async scan(input: ScannerInput): Promise<NormalizedFinding[]> {
+  async scan(input: ScannerInput): Promise<ScanOutcome> {
     const configPath = join(tmpdir(), `osv-config-${Date.now()}.toml`);
 
     try {
@@ -42,8 +42,19 @@ export class OsvScanner implements Scanner {
         throw new Error('OSV scan timed out');
       }
 
+      // Documented osv-scanner exit codes: 0 = packages found / no vulns,
+      // 1 = packages found / vulns found, 127 = general error,
+      // 128 = no packages found.
       if (result.exitCode === 128) {
-        return [];
+        // Nothing scannable (e.g. no lockfile committed). Reporting this as an
+        // empty finding list would claim the dependencies are clean when they
+        // were never checked.
+        this.logger.warn('OSV found no package sources — dependencies were not checked');
+        return {
+          status: 'NO_SOURCES',
+          findings: [],
+          detail: 'No dependency manifest or lockfile found to scan',
+        };
       }
 
       if (result.exitCode !== 0 && result.exitCode !== 1) {
@@ -51,7 +62,10 @@ export class OsvScanner implements Scanner {
       }
 
       const output = this.parseOutput(result.stdout);
-      return this.flatten(output, input.repositoryPath);
+      return {
+        status: 'OK',
+        findings: this.flatten(output, input.repositoryPath),
+      };
     } finally {
       await rm(configPath, { force: true }).catch(() => {});
     }

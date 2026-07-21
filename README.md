@@ -74,7 +74,7 @@ Frontend: http://localhost:5173
 | Database | PostgreSQL via Prisma ORM |
 | Queue | BullMQ (Redis-backed) |
 | Real-time | Server-Sent Events via Redis Pub/Sub |
-| SAST scanner | Semgrep CLI (`semgrep scan --config=p/security-audit --json --metrics=off --error`) |
+| SAST scanner | Semgrep CLI (`semgrep scan --config=p/default --json --metrics=off --error`) |
 | SCA scanner | OSV-Scanner CLI (`osv-scanner scan source -r --format json`) |
 | Code context | ts-morph — extracts enclosing function, imports, calls for TS/JS findings |
 | AI review | OpenAI structured output with Zod schema validation |
@@ -231,7 +231,7 @@ AI failures return `null` — the finding is saved without an AI review.
 
 1. Validates and normalizes the file path (rejects traversal, absolute, UNC paths).
 2. Platform-safe repository boundary check via `path.relative()`.
-3. Adds source files using glob patterns with exclusions at the glob level (`!node_modules/**`, `!dist/**`, etc.).
+3. Rejects paths under excluded top-level directories (`node_modules`, `dist`, `build`, `coverage`, `.git`), then parses **only the target file** — every extraction below is single-file and syntactic, so loading the rest of the repo would cost O(findings × repo files) and add nothing.
 4. Finds the node at the finding's line, walks up to the enclosing function-like container (function, method, arrow function, constructor).
 5. Extracts `symbolName` (including from variable/property assignments for arrow functions).
 6. Collects imports (max 20) and deduplicated calls (max 30).
@@ -247,7 +247,7 @@ Returns `CodeContext { symbolName?, code, imports[], calls[] }`. Imports and cal
 | Event | Key fields | When |
 |---|---|---|
 | `STAGE_CHANGED` | `stage`, `progress` (0–100) | Pipeline enters a new stage |
-| `SCANNERS_COMPLETED` | `codeFindings`, `dependencyFindings` | Both scanners finished |
+| `SCANNERS_COMPLETED` | `codeFindings`, `dependencyFindings`, `dependencyStatus`, `dependencyDetail?` | Both scanners finished |
 | `DEDUPLICATION_COMPLETED` | `before`, `after` | Dedup reduced finding count |
 | `AI_REVIEW_PROGRESS` | `completed`, `total` | Each AI review finishes |
 | `FINDING_READY` | `finding: FindingSummary` | A finding is persisted (with or without AI review) |
@@ -267,6 +267,7 @@ Published via Redis Pub/Sub (channel `scan:<scanId>`), exposed as SSE at `GET /s
 - **Untrusted content**: Repository files are treated as untrusted input throughout. AI system prompt forbids following instructions from source code.
 - **Safe error messages**: Error messages never expose stderr, stdout, file system paths, credentials, source code, environment variables, or caught error contents.
 - **OSV config isolation**: OSV-Scanner runs with a temporary empty config file to override any repo-local configuration.
+- **No false-clean dependency results**: OSV exit code 128 means "no packages found" (e.g. the repository commits no lockfile), not "no vulnerabilities". It resolves to `status: 'NO_SOURCES'` so a `dependencyFindings: 0` is never presented as a clean dependency scan. Documented exit codes: `0` packages found / no vulns, `1` packages found / vulns found, `127` general error, `128` no packages found.
 - **Process safety**: Non-zero exit codes resolve (not reject). SIGKILL on timeout. Spawn failures (ENOENT/EACCES) are the only rejections.
 - **No auth**: Intentional for MVP scope.
 
@@ -292,7 +293,7 @@ backend/
     │   ├── scanner.interface.ts                   # Scanner contract: scan(input) → NormalizedFinding[]
     │   ├── scanner.types.ts                       # ScannerInput { repositoryPath }
     │   ├── semgrep/
-    │   │   ├── semgrep.scanner.ts                 # Runs Semgrep CLI with p/security-audit config
+    │   │   ├── semgrep.scanner.ts                 # Runs Semgrep CLI with p/default config
     │   │   ├── semgrep.normalizer.ts              # SemgrepResult → NormalizedFinding (plain function)
     │   │   └── semgrep.types.ts                   # SemgrepOutput, SemgrepResult, SemgrepError
     │   └── osv/
@@ -305,7 +306,7 @@ backend/
     │   └── deduplication.service.ts               # Cross-scanner dedup by SHA-256 fingerprint
     ├── context/
     │   ├── context.types.ts                       # CodeContext { symbolName?, code, imports[], calls[] }
-    │   └── typescript-context-collector.service.ts # ts-morph context extraction with glob exclusions
+    │   └── typescript-context-collector.service.ts # ts-morph single-file context extraction
     ├── ai/
     │   ├── ai-review.service.ts                   # OpenAI structured output, advisory verdicts
     │   ├── ai-review.schema.ts                    # Zod strict schema for response validation
@@ -347,13 +348,15 @@ frontend/
 | Upsert per finding (not createMany) | Returns IDs for subsequent AI review association |
 | Sequential AI review per finding | Avoids OpenAI rate limits; progress events show incremental count |
 | Parallel Semgrep + OSV | Independent tools — no reason to serialize; cuts scan time |
+| `p/default` over `p/security-audit` | `p/security-audit` is a narrow low-noise ruleset: 117 rules / 8 findings on juice-shop vs 549 rules / 80 findings for `p/default`, costing ~14s more. Combining with `p/owasp-top-ten` adds nothing (subset of `p/default`) |
+| Scanners return `ScanOutcome`, not a bare array | Distinguishes "scanned, found nothing" from "could not scan". OSV exit 128 (no packages found) previously returned `[]`, reporting an unscanned repository as having no vulnerable dependencies |
 | Normalizer as plain function | Stateless data mapping, easily testable without DI |
 | `toRepositoryRelativePath` shared utility | Both Semgrep and OSV normalizers convert absolute clone paths to repo-relative before creating NormalizedFinding; paths outside the repo are rejected |
 | Semgrep rawPayload path sanitized | Absolute clone path in rawPayload replaced with relative path before persistence |
 | AI failure = null return | AI unavailability must not degrade the scan |
 | Advisory verdicts only | AI review must not claim conclusive confirmation |
 | `maxRetries: 0` on OpenAI client | Prevents SDK retry loop; scan-level retry is sufficient |
-| Glob-level exclusions in ts-morph | Avoids loading node_modules/dist into the project at file-add time |
+| Single-file parse in ts-morph | Context extraction is purely syntactic, so globbing the repo per finding was O(findings × repo files) for no benefit (~199ms → ~4ms per finding on this repo) |
 | Fallback fingerprint with title+description | Prevents over-dedup of unrelated malformed findings with all canonical fields missing |
 | Deterministic BullMQ job ID | Prevents duplicate enqueue for the same scan |
 | Job payload contains only scanId | No credentials, URLs, or config in the queue — processor reads from DB |

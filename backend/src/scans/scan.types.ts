@@ -1,5 +1,6 @@
 import { FindingSource, FindingCategory, Severity } from '../findings/finding.types';
 import { AiVerdict } from '../ai/ai.types';
+import { ScannerStatus } from '../scanners/scanner.types';
 
 export type ScanStatus =
   | 'QUEUED'
@@ -41,7 +42,17 @@ export interface FindingSummary {
 
 export type ScanEvent =
   | { type: 'STAGE_CHANGED'; stage: ScanStage; progress: number }
-  | { type: 'SCANNERS_COMPLETED'; codeFindings: number; dependencyFindings: number }
+  | {
+      type: 'SCANNERS_COMPLETED';
+      codeFindings: number;
+      dependencyFindings: number;
+      /**
+       * 'NO_SOURCES' means nothing scannable was found, so `dependencyFindings: 0`
+       * must not be presented as "no vulnerabilities".
+       */
+      dependencyStatus: ScannerStatus;
+      dependencyDetail?: string;
+    }
   | { type: 'DEDUPLICATION_COMPLETED'; before: number; after: number }
   | { type: 'AI_REVIEW_PROGRESS'; completed: number; total: number }
   | { type: 'FINDING_READY'; finding: FindingSummary }

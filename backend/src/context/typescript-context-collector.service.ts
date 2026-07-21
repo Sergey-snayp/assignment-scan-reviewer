@@ -47,26 +47,21 @@ export class TypeScriptContextCollector {
     const normalized = normalizeRelativePath(filePath);
     if (!normalized || !SUPPORTED_EXT.test(normalized)) return this.empty();
 
+    if (EXCLUDE_DIRS.includes(normalized.split('/')[0])) return this.empty();
+
     const absRepo = resolve(repositoryPath);
     const absFile = resolve(absRepo, normalized);
     if (!this.isInsideDirectory(absRepo, absFile)) return this.empty();
 
+    // Every extraction below (container lookup, imports, calls) is single-file and
+    // syntactic, so only the target file is parsed. Adding the whole repo would cost
+    // O(findings x repo files) and buy nothing.
     const project = new Project({
       compilerOptions: { allowJs: true, noEmit: true },
       skipFileDependencyResolution: true,
     });
 
-    const globRoot = absRepo.replace(/\\/g, '/');
-    const globs = [
-      `${globRoot}/**/*.ts`,
-      `${globRoot}/**/*.tsx`,
-      `${globRoot}/**/*.js`,
-      `${globRoot}/**/*.jsx`,
-      ...EXCLUDE_DIRS.map((d) => `!${globRoot}/${d}/**`),
-    ];
-    project.addSourceFilesAtPaths(globs);
-
-    const sourceFile = project.getSourceFile(absFile);
+    const sourceFile = project.addSourceFileAtPathIfExists(absFile);
     if (!sourceFile) return this.empty();
 
     const node = this.findNodeAtLine(sourceFile, line);

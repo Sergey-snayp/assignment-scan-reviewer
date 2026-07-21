@@ -145,15 +145,26 @@ export class ScanProcessor implements OnModuleInit, OnModuleDestroy {
       // 3. Run scanners
       await this.transition(scanId, 'SCANNING');
 
-      const [semgrepFindings, osvFindings] = await Promise.all([
+      const [semgrepOutcome, osvOutcome] = await Promise.all([
         this.semgrep.scan({ repositoryPath: repoPath }),
         this.osv.scan({ repositoryPath: repoPath }),
       ]);
+
+      const semgrepFindings = semgrepOutcome.findings;
+      const osvFindings = osvOutcome.findings;
+
+      if (osvOutcome.status !== 'OK') {
+        this.logger.warn(
+          `Dependency scan incomplete (${osvOutcome.status}): ${osvOutcome.detail ?? 'no detail'}`,
+        );
+      }
 
       await this.events.publish(scanId, {
         type: 'SCANNERS_COMPLETED',
         codeFindings: semgrepFindings.length,
         dependencyFindings: osvFindings.length,
+        dependencyStatus: osvOutcome.status,
+        ...(osvOutcome.detail ? { dependencyDetail: osvOutcome.detail } : {}),
       });
 
       // 4. Deduplicate

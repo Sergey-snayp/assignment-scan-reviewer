@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Scanner } from '../scanner.interface';
-import { ScannerInput } from '../scanner.types';
+import { ScannerInput, ScanOutcome } from '../scanner.types';
 import { NormalizedFinding } from '../../findings/finding.types';
 import { CommandRunnerService } from '../../common/command-runner.service';
 import { normalizeSemgrepResult } from './semgrep.normalizer';
@@ -18,12 +18,15 @@ export class SemgrepScanner implements Scanner {
     this.binary = process.env.SEMGREP_BINARY || 'semgrep';
   }
 
-  async scan(input: ScannerInput): Promise<NormalizedFinding[]> {
+  async scan(input: ScannerInput): Promise<ScanOutcome> {
     const result = await this.commandRunner.run({
       command: this.binary,
       args: [
         'scan',
-        '--config=p/security-audit',
+        // p/default over p/security-audit: the latter is a narrow, low-noise
+        // ruleset (117 rules) that found 8 issues on juice-shop vs 80 for
+        // p/default (549 rules), for ~14s more runtime.
+        '--config=p/default',
         '--json',
         '--metrics=off',
         '--error',
@@ -41,7 +44,10 @@ export class SemgrepScanner implements Scanner {
     }
 
     const output = this.parseOutput(result.stdout);
-    return output.results.map((r) => normalizeSemgrepResult(r, input.repositoryPath));
+    return {
+      status: 'OK',
+      findings: output.results.map((r) => normalizeSemgrepResult(r, input.repositoryPath)),
+    };
   }
 
   private parseOutput(stdout: string): SemgrepOutput {
